@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hook_points.hpp"
 #include "plugin.hpp"
 
 namespace Plugins
@@ -54,6 +55,11 @@ namespace Plugins
 		bool AddCommand(Plugin& plugin, const std::string& name, int handler, std::string& error);
 		CVar* AddCVar(Plugin& plugin, const std::string& name, const std::string& default_value, std::string& error);
 		IEngine& Engine() const { return engine; }
+		FunctionHooks& Hooks() { return hooks; }
+		// Functions that a native plugin offers to the others until it's unloaded. Returns false if the name is taken.
+		bool Offer(const Plugin& plugin, const std::string& name, int version, const void* functions);
+		// Returns null if nothing with this name is offered, or its version is older.
+		const void* Request(const std::string& name, int min_version) const;
 
 		struct Loaded
 		{
@@ -87,6 +93,12 @@ namespace Plugins
 			Plugin* plugin = nullptr; // Null after the plugin is unloaded.
 			int handler = 0;
 		};
+		struct Offered
+		{
+			const Plugin* plugin;
+			int version;
+			const void* functions;
+		};
 		struct Conflict
 		{
 			std::string plugin; // The one that couldn't be loaded.
@@ -103,6 +115,9 @@ namespace Plugins
 		// Unloads the plugin if it's loaded, without remembering it.
 		bool Remove(const std::string& name);
 		void UnloadEntry(Entry& entry);
+		// Tells the other plugins that this one was loaded or is about to be unloaded. Plugins that fail because of it
+		// stay in the list until the next Sweep().
+		void TellOthers(const Entry& entry, Event event);
 		void Fail(Entry& entry, const std::string& error);
 		bool Claim(Plugin& plugin, const std::string& name, std::string& error);
 		// Loads the plugins that were waiting for a plugin which isn't loaded anymore, and asks about the rest.
@@ -128,6 +143,8 @@ namespace Plugins
 		bool enable_at_start = false; // Whether Restore() turns the plugins on.
 		std::set<std::string> unloaded; // Lowercase names of the plugins that the player has unloaded.
 		int depth = 0; // How many calls into plugins are running.
+		FunctionHooks hooks; // Plugins remove their hooks when they are destroyed, so this is before them.
+		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
 		std::unordered_map<std::string, Command> commands; // By lowercase name.
 		std::unordered_map<std::string, Plugin*> names; // Lowercase names of the commands and variables in use.

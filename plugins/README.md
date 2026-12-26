@@ -60,7 +60,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugin_list`. `api` is the lowest plugin API version the plugin needs, currently `4`:
+The optional `plugin.json` has text for `bxt_plugin_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
@@ -101,6 +101,7 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 | `"timer"` | The BXT timer has changed. Gets `"start"`, `"stop"` or `"reset"`. |
 | `"stuck"` | The player is stuck. `bxt.set_ground_entity(number)` works only here. |
 | `"unload"` | The plugin is about to be unloaded. |
+| `"plugin_load"`, `"plugin_unload"` | Another plugin has been loaded, or is about to be unloaded. Gets its name. Needs API 5. |
 
 ### Drawing
 
@@ -166,5 +167,11 @@ Native plugins can add features to the game without a new version of Bunnymod XT
 - `hook` is for other functions, which the plugin has to find itself with `find_pattern` or `symbol`.
 
 The first two need API 3.
+
+Since API 5 native plugins can work together:
+
+- Several plugins can `hook` the same function. The last plugin that was loaded is called first, and its original is the plugin before it. Plugins made for older versions can do this too, without any changes.
+- `offer` gives a struct with functions a name, and other plugins get it with `request`. For example, a plugin can ask another one where its camera is.
+- `BXT_EVENT_PLUGIN_LOAD` and `BXT_EVENT_PLUGIN_UNLOAD` tell when another plugin comes or goes. The functions of a plugin can't be used after it's unloaded.
 
 Libraries written in Go can't be unloaded, so the game has to be restarted to update them.

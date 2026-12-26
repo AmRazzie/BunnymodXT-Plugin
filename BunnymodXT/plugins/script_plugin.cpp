@@ -1325,6 +1325,8 @@ namespace Plugins
 			break;
 		case Event::MAP:
 		case Event::TIMER:
+		case Event::PLUGIN_LOAD:
+		case Event::PLUGIN_UNLOAD:
 			lua_pushstring(thread, text);
 			arguments = 1;
 			break;

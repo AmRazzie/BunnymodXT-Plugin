@@ -1,6 +1,11 @@
 // [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +17,8 @@
 
 namespace Plugins
 {
+	class IEngine;
+
 	class HookPoint
 	{
 	public:
@@ -57,6 +64,65 @@ namespace Plugins
 
 		static HookPoint* Find(const std::string& name);
 		static HookPoint* first;
+	};
+
+	// A jump to a function that can be changed at any time, while the address of the jump stays the same. It doesn't
+	// touch the parameters, so it works with every calling convention.
+	class Jump
+	{
+	public:
+		Jump();
+		~Jump();
+		Jump(const Jump&) = delete;
+		Jump& operator=(const Jump&) = delete;
+
+		explicit operator bool() const { return code != nullptr; }
+		void* Address() const { return code; }
+		// Where it jumps to. The pointer stays valid as long as the jump.
+		void** Target() const;
+
+	private:
+		void* code; // Null if the system didn't give memory for it.
+	};
+
+	// Lets several native plugins hook the same function of the game, for the functions that aren't hooked by Bunnymod
+	// XT. The game's code is changed once for each function, and jumps to the detour of the last plugin. That one calls
+	// the plugin before it, and the first plugin calls the game's function.
+	class FunctionHooks
+	{
+	public:
+		explicit FunctionHooks(IEngine& engine) : engine(engine) {}
+
+		// Returns false if the function can't be hooked, or the owner already has a detour for it.
+		bool Add(const void* owner, void* target, void* function, void** original);
+		bool Remove(const void* owner, void* target);
+		void RemoveAll(const void* owner);
+
+	private:
+		struct Detour
+		{
+			const void* owner;
+			void* function;
+			void** out; // Where the plugin keeps the function to call after its own.
+			// What the plugin calls, so that its pointer stays right when other plugins come and go.
+			std::unique_ptr<Jump> next;
+		};
+		struct Function
+		{
+			Jump first; // Where the game's code jumps to.
+			void* original = nullptr; // Runs the game's function, or null if it isn't hooked.
+			std::vector<Detour> detours; // From the last one that is called to the first one.
+			// The start of the function before and after it was hooked.
+			std::array<uint8_t, 5> before{}, after{};
+		};
+
+		bool Install(void* target, Function& function);
+		bool WasLoadedAgain(void* target, const Function& function);
+		static void Link(void* target, Function& function);
+		void Remove(std::map<void*, Function>::iterator function, size_t index);
+
+		IEngine& engine;
+		std::map<void*, Function> functions; // By their address in the game.
 	};
 }
 

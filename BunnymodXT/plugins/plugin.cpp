@@ -20,6 +20,8 @@ namespace Plugins
 			{ "timer", Event::TIMER },
 			{ "stuck", Event::STUCK },
 			{ "unload", Event::UNLOAD },
+			{ "plugin_load", Event::PLUGIN_LOAD },
+			{ "plugin_unload", Event::PLUGIN_UNLOAD },
 		};
 
 		auto it = events.find(name);

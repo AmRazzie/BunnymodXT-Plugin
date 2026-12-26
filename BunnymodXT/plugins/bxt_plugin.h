@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 4
+#define BXT_PLUGIN_API_VERSION 5
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -51,6 +51,9 @@ typedef enum bxt_event
 	BXT_EVENT_TIMER,  /* The BXT timer has changed. The text is "start", "stop" or "reset". */
 	BXT_EVENT_STUCK,  /* The player is stuck during the player movement. */
 	BXT_EVENT_UNLOAD, /* The plugin is about to be unloaded. */
+	/* The events below were added in version 5, and older versions never send them. */
+	BXT_EVENT_PLUGIN_LOAD,   /* Another plugin has been loaded. The text is its name. */
+	BXT_EVENT_PLUGIN_UNLOAD, /* Another plugin is about to be unloaded. The text is its name. See request(). */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -157,7 +160,10 @@ typedef struct bxt_api
 	/*
 	 * Makes calls to the target go to the detour, and writes a pointer for calling the original function. It's
 	 * undone when the plugin is unloaded. Returns 0 if the hook wasn't made, which happens for the functions that are
-	 * already hooked by Bunnymod XT or by another plugin. Only works on Windows for now.
+	 * already hooked by Bunnymod XT or by this plugin. Only works on Windows for now.
+	 *
+	 * Since version 5 several plugins can hook the same function. The detour of the last plugin is called first, and
+	 * its original is the detour of the plugin before it. Older versions return 0 for the second plugin.
 	 */
 	int (BXT_CALL *hook)(bxt_plugin* plugin, void* target, void* detour, void** original);
 	int (BXT_CALL *unhook)(bxt_plugin* plugin, void* target);
@@ -190,6 +196,33 @@ typedef struct bxt_api
 	 * version of the game, or if the library with it isn't loaded yet. Get it again after every map load.
 	 */
 	void* (BXT_CALL *game_function)(bxt_plugin* plugin, const char* name);
+
+	/* The functions below were added in version 5. */
+
+	/*
+	 * Offers functions to other plugins until this plugin is unloaded. They are a pointer to a struct of the plugin,
+	 * usually with function pointers, which other plugins get with request(). Give them the struct in a header.
+	 *
+	 * Start the name with the name of the plugin, such as "camera". Like in bxt_api, only add to the end of the struct,
+	 * and increase the version when that happens. If something else changes, offer it with a new name. Use BXT_CALL for
+	 * the functions, and only call them on the game's main thread.
+	 *
+	 * Returns 0 if the name is already taken.
+	 */
+	int (BXT_CALL *offer)(bxt_plugin* plugin, const char* name, int version, const void* functions);
+	/*
+	 * Gets what another plugin offers. Returns NULL if no loaded plugin offers this name, or if its version is older
+	 * than min_version.
+	 *
+	 * The pointer can't be used after the other plugin is unloaded, so ask for it every time instead of keeping it. To
+	 * keep it, or to give the other plugin a pointer to something in this plugin, handle BXT_EVENT_PLUGIN_UNLOAD. In
+	 * that event request() already returns NULL for the functions of that plugin, but calling them still works. It
+	 * comes before the BXT_EVENT_UNLOAD of that plugin.
+	 *
+	 * Plugins are loaded in alphabetical order and can be loaded again at any time, so the other plugin may not be
+	 * there yet. BXT_EVENT_PLUGIN_LOAD tells when to try again.
+	 */
+	const void* (BXT_CALL *request)(bxt_plugin* plugin, const char* name, int min_version);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

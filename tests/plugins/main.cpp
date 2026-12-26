@@ -9,6 +9,7 @@
 #include <set>
 #include <thread>
 
+#include "../../BunnymodXT/plugins/bxt_plugin.h"
 #include "../../BunnymodXT/plugins/engine.hpp"
 #include "../../BunnymodXT/plugins/manager.hpp"
 
@@ -63,6 +64,18 @@ struct FakeEntity
 		fields[field].entity = value;
 		return *this;
 	}
+};
+
+// A function of the game that isn't hooked by Bunnymod XT. Its address is the address of this, and hooking it changes
+// what it runs.
+struct FakeFunction
+{
+	static int BXT_CALL Double(int x) { return x * 2; }
+
+	void* code = reinterpret_cast<void*>(&Double);
+	char rest[8] = {};
+
+	int Call(int x) const { return reinterpret_cast<int (BXT_CALL*)(int)>(code)(x); }
 };
 
 struct FakeEngine : IEngine
@@ -203,6 +216,10 @@ struct FakeEngine : IEngine
 
 	bool ReadMemory(uintptr_t address, void* out, size_t size) override
 	{
+		if (address == reinterpret_cast<uintptr_t>(&function) && size <= sizeof(function)) {
+			std::memcpy(out, &function, size);
+			return true;
+		}
 		if (address < memory || address - memory > memory_size || size > memory_size - (address - memory))
 			return false;
 		std::memcpy(out, reinterpret_cast<const void*>(address), size);
@@ -216,9 +233,38 @@ struct FakeEngine : IEngine
 	}
 	uintptr_t Symbol(const std::string&, const std::string&) override { return 0; }
 	uintptr_t WorldGraph() override { return world_graph; }
-	void* Interface(const char*) override { return nullptr; }
-	bool Hook(void**, void*) override { return false; }
-	void Unhook(void**) override {}
+	void* Interface(const char* name) override
+	{
+		return std::strcmp(name, "test_function") ? nullptr : &function;
+	}
+	bool Hook(void** target, void* detour) override
+	{
+		const auto hooked = reinterpret_cast<FakeFunction*>(*target);
+		if (!can_hook || hooks.count(hooked))
+			return false;
+		hooks[hooked] = hooked->code;
+		*target = hooked->code;
+		hooked->code = detour;
+		++times_hooked;
+		return true;
+	}
+	void Unhook(void** target) override
+	{
+		for (const auto& hook : hooks)
+			if (hook.second == *target) {
+				hook.first->code = hook.second;
+				*target = hook.first;
+				hooks.erase(hook.first);
+				return;
+			}
+		std::cout << "Unhooked a function that wasn't hooked\n";
+		++failures;
+	}
+
+	FakeFunction function;
+	std::map<FakeFunction*, void*> hooks; // With their original code.
+	bool can_hook = true;
+	int times_hooked = 0;
 
 	uintptr_t memory = 0;
 	size_t memory_size = 0;
@@ -765,7 +811,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 4)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 5)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -1829,6 +1875,176 @@ static void TestHooks()
 	CHECK(client.count == 3);
 }
 
+static int (BXT_CALL *original_a)(int);
+static int (BXT_CALL *original_b)(int);
+static int (BXT_CALL *original_c)(int);
+
+static void TestFunctionHooks()
+{
+	FakeEngine engine;
+	auto& game = engine.function;
+	const auto target = static_cast<void*>(&game);
+	int first, second, third;
+
+	struct Detours
+	{
+		static int BXT_CALL A(int x) { return original_a(x) + 1; }
+		static int BXT_CALL B(int x) { return x < 0 ? -1 : original_b(x) * 10; }
+		static int BXT_CALL C(int x) { return original_c(x) + 3; }
+	};
+	const auto a = reinterpret_cast<void*>(&Detours::A);
+	const auto b = reinterpret_cast<void*>(&Detours::B);
+	const auto c = reinterpret_cast<void*>(&Detours::C);
+	const auto out_a = reinterpret_cast<void**>(&original_a);
+	const auto out_b = reinterpret_cast<void**>(&original_b);
+	const auto out_c = reinterpret_cast<void**>(&original_c);
+
+	{
+		FunctionHooks hooks(engine);
+		CHECK(!hooks.Add(&first, nullptr, a, out_a) && !hooks.Add(&first, target, nullptr, out_a));
+		CHECK(!hooks.Add(&first, target, a, nullptr) && !hooks.Remove(&first, target));
+
+		// The game doesn't let it be hooked, for example because Bunnymod XT already does.
+		engine.can_hook = false;
+		CHECK(!hooks.Add(&first, target, a, out_a) && *out_a == target);
+		engine.can_hook = true;
+
+		CHECK(hooks.Add(&first, target, a, out_a));
+		CHECK(game.Call(5) == 11 && original_a(5) == 10);
+		CHECK(!hooks.Add(&first, target, c, out_c) && !original_c);
+		CHECK(!hooks.Remove(&second, target));
+
+		// The last one is called first, and the pointers of the others don't change.
+		const auto kept = original_a;
+		CHECK(hooks.Add(&second, target, b, out_b));
+		CHECK(game.Call(5) == 110 && game.Call(-5) == -1);
+		const auto kept_b = original_b;
+		CHECK(hooks.Add(&third, target, c, out_c));
+		CHECK(game.Call(5) == 113);
+		CHECK(engine.times_hooked == 1 && original_a == kept && original_b == kept_b);
+
+		// Unloading the one in the middle, the first and the last.
+		CHECK(hooks.Remove(&second, target));
+		CHECK(static_cast<void*>(&game) == reinterpret_cast<void*>(original_b));
+		CHECK(game.Call(5) == 14);
+		CHECK(hooks.Add(&second, target, b, out_b));
+		CHECK(game.Call(5) == 140);
+		hooks.RemoveAll(&first);
+		CHECK(game.Call(5) == 130);
+		hooks.RemoveAll(&second);
+		CHECK(game.Call(5) == 13);
+		CHECK(engine.times_hooked == 1);
+		hooks.RemoveAll(&third);
+		CHECK(game.Call(5) == 10 && engine.hooks.empty());
+
+		// The library is loaded again to the same address. Both plugins hook it again, one after the other.
+		CHECK(hooks.Add(&first, target, a, out_a) && hooks.Add(&second, target, b, out_b));
+		game = {};
+		CHECK(game.Call(5) == 10);
+		CHECK(hooks.Remove(&second, target) && hooks.Add(&second, target, b, out_b));
+		CHECK(game.Call(5) == 110);
+		CHECK(hooks.Remove(&first, target) && hooks.Add(&first, target, a, out_a));
+		CHECK(game.Call(5) == 101);
+		CHECK(engine.times_hooked == 3);
+
+		// It can't be hooked again, so the new one is refused, and the others don't stop the game's function.
+		game = {};
+		engine.can_hook = false;
+		CHECK(!hooks.Add(&third, target, c, out_c));
+		engine.can_hook = true;
+		CHECK(game.Call(5) == 10);
+		CHECK(hooks.Add(&third, target, c, out_c));
+		CHECK(game.Call(5) == 104);
+
+		// Another program has hooked it over this, which isn't undone.
+		const auto ours = game.code;
+		game.code = a;
+		hooks.RemoveAll(&third);
+		CHECK(hooks.Add(&third, target, c, out_c) && game.code == a);
+		game.code = ours;
+		CHECK(game.Call(5) == 104);
+		hooks.RemoveAll(&first);
+		hooks.RemoveAll(&second);
+		hooks.RemoveAll(&third);
+		CHECK(game.Call(5) == 10 && engine.hooks.empty());
+	}
+
+	// More of them than what fits into one page of memory.
+	std::vector<std::unique_ptr<Jump>> jumps;
+	for (int i = 0; i < 1000; ++i) {
+		jumps.push_back(std::make_unique<Jump>());
+		*jumps.back()->Target() = game.code;
+	}
+	CHECK(std::all_of(jumps.begin(), jumps.end(), [](const auto& jump) {
+		return reinterpret_cast<int (BXT_CALL*)(int)>(jump->Address())(4) == 8;
+	}));
+}
+
+// Two native plugins that hook the same function, and one uses the functions of the other.
+static void TestTogether()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto file = fs::path(OFFER_LIBRARY).extension().string();
+	const auto add = [&](const std::string& name, const char* library) {
+		fs::create_directories(game.folder / name);
+		fs::copy_file(library, game.folder / name / ("plugin" + file));
+	};
+	const auto reset = [&] { engine.console.clear(); };
+	const auto ask = [&] {
+		reset();
+		manager.OnCommand({ "bxt_request" });
+		return engine.console;
+	};
+	add("a-request", REQUEST_LIBRARY);
+	add("offer", OFFER_LIBRARY);
+	game.Write("script/main.lua", R"(
+		bxt.on("plugin_load", function(name) print("script: load", name) end)
+		bxt.on("plugin_unload", function(name) print("script: unload", name) end)
+	)");
+
+	// The plugin that asks is loaded first.
+	manager.SetEnabled(true);
+	CHECK(engine.Has("a-request: load offer 1"));
+	CHECK(engine.function.Call(5) == 211);
+	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
+
+	reset();
+	CHECK(manager.Unload("offer"));
+	CHECK(engine.Has("a-request: unload offer 0, kept 42\n"));
+	CHECK(engine.Has("script: unload offer") || engine.Has("script: unload\toffer"));
+	CHECK(engine.console.find("a-request: unload offer") < engine.console.find("offer: unload"));
+	CHECK(engine.function.Call(5) == 110);
+	CHECK(ask() == "nothing\n");
+
+	reset();
+	CHECK(manager.Load("offer"));
+	CHECK(engine.Has("a-request: load offer 1"));
+	CHECK(engine.Has("script: load offer") || engine.Has("script: load\toffer"));
+	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
+
+	// Loading it again without unloading it, and the other one after it.
+	reset();
+	CHECK(manager.Load("offer"));
+	CHECK(engine.Has("a-request: unload offer 0, kept 42") && engine.Has("a-request: load offer 1"));
+	CHECK(manager.Load("a-request"));
+	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
+	CHECK(engine.function.Call(5) == 111);
+
+	// A script that fails when it's told about another plugin.
+	game.Write("fail/main.lua", "bxt.on('plugin_unload', function() error('oops') end)");
+	CHECK(manager.Load("fail"));
+	reset();
+	CHECK(manager.Unload("script"));
+	CHECK(engine.Has("fail was turned off because of an error"));
+	CHECK(manager.GetLoaded().size() == 2);
+	CHECK(manager.Load("fail"));
+	manager.Unload("all");
+	CHECK(!manager.AnyLoaded());
+	CHECK(engine.function.Call(5) == 10 && engine.hooks.empty());
+}
+
 static void TestNative()
 {
 	Game game;
@@ -1907,7 +2123,9 @@ int main()
 	TestHlinspect(0x16c, 0x58); // Steam.
 	TestHlinspect(0x160, 0x58); // A version with other offsets.
 	TestHooks();
+	TestFunctionHooks();
 	TestNative();
+	TestTogether();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

@@ -39,6 +39,7 @@ namespace Plugins
 	Manager::Manager(IEngine& engine, fs::path folder)
 		: engine(engine)
 		, folder(std::move(folder))
+		, hooks(engine)
 	{
 		ReadSettings();
 	}
@@ -401,11 +402,35 @@ namespace Plugins
 		Print("Loaded plugin " + info.name + (info.version.empty() ? "" : " " + info.version) + ".");
 		if (on_change)
 			on_change({ info.name, info.version, added.plugin->hash }, true);
+		TellOthers(added, Event::PLUGIN_LOAD);
+		Sweep();
 		return true;
+	}
+
+	void Manager::TellOthers(const Entry& entry, Event event)
+	{
+		++depth;
+		for (auto& other : entries) {
+			if (other.get() == &entry || other->failed)
+				continue;
+			std::string error;
+			if (!other->plugin->OnEvent(event, entry.plugin->info.name.c_str(), error) || new_conflict)
+				Fail(*other, error);
+		}
+		--depth;
 	}
 
 	void Manager::UnloadEntry(Entry& entry)
 	{
+		// Nobody can ask for its functions anymore, but the plugins that already have them can still use them in the
+		// event, to undo what they did with them.
+		for (auto it = offered.begin(); it != offered.end();)
+			it = it->second.plugin == entry.plugin.get() ? offered.erase(it) : std::next(it);
+		if (entry.loaded) {
+			new_conflict.reset();
+			TellOthers(entry, Event::PLUGIN_UNLOAD);
+		}
+
 		// Failed plugins are in an unknown state, so don't run their code again.
 		if (!entry.failed) {
 			std::string error;
@@ -500,6 +525,7 @@ namespace Plugins
 
 		UnloadEntry(*entry);
 		entries.erase(std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.get() == entry; }));
+		Sweep();
 		return true;
 	}
 
@@ -531,10 +557,12 @@ namespace Plugins
 		if (depth > 0)
 			return;
 
+		// Other plugins can fail when they are told about it, so start again after each one.
 		for (size_t i = entries.size(); i-- > 0;)
 			if (entries[i]->failed) {
 				UnloadEntry(*entries[i]);
 				entries.erase(entries.begin() + i);
+				i = entries.size();
 			}
 	}
 
@@ -656,6 +684,17 @@ namespace Plugins
 		}
 		entry->variables[name] = { cvar, default_value };
 		return cvar;
+	}
+
+	bool Manager::Offer(const Plugin& plugin, const std::string& name, int version, const void* functions)
+	{
+		return functions && !name.empty() && offered.try_emplace(name, Offered{ &plugin, version, functions }).second;
+	}
+
+	const void* Manager::Request(const std::string& name, int min_version) const
+	{
+		const auto it = offered.find(name);
+		return it != offered.end() && it->second.version >= min_version ? it->second.functions : nullptr;
 	}
 
 	void Manager::ResolveConflicts()
