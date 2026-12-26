@@ -20,6 +20,8 @@ namespace Plugins
 	static_assert(static_cast<int>(Event::TIMER) == BXT_EVENT_TIMER);
 	static_assert(static_cast<int>(Event::STUCK) == BXT_EVENT_STUCK);
 	static_assert(static_cast<int>(Event::UNLOAD) == BXT_EVENT_UNLOAD);
+	static_assert(static_cast<int>(Event::PLUGIN_LOAD) == BXT_EVENT_PLUGIN_LOAD);
+	static_assert(static_cast<int>(Event::PLUGIN_UNLOAD) == BXT_EVENT_PLUGIN_UNLOAD);
 	static_assert(static_cast<int>(Event::COUNT) == BXT_EVENT_COUNT);
 	static_assert(static_cast<int>(RenderMode::NORMAL) == BXT_RENDER_NORMAL);
 	static_assert(static_cast<int>(RenderMode::COLOR) == BXT_RENDER_COLOR);
@@ -183,35 +185,12 @@ namespace Plugins
 
 		static int BXT_CALL Hook(bxt_plugin* plugin, void* target, void* detour, void** original)
 		{
-			auto& self = Self(plugin);
-			if (!target || !detour || !original)
-				return 0;
-
-			auto hook = std::make_unique<NativePlugin::Hook>();
-			hook->target = target;
-			hook->original = target;
-			hook->out = original;
-			// The detour can be called before Hook() returns.
-			*original = target;
-			if (!self.Engine().Hook(&hook->original, detour))
-				return 0;
-			*original = hook->original;
-			self.hooks.push_back(std::move(hook));
-			return 1;
+			return Self(plugin).manager.Hooks().Add(plugin, target, detour, original);
 		}
 
 		static int BXT_CALL Unhook(bxt_plugin* plugin, void* target)
 		{
-			auto& self = Self(plugin);
-			const auto it = std::find_if(self.hooks.begin(), self.hooks.end(), [&](const auto& hook) {
-				return hook->target == target;
-			});
-			if (it == self.hooks.end())
-				return 0;
-			self.Engine().Unhook(&(*it)->original);
-			*(*it)->out = target;
-			self.hooks.erase(it);
-			return 1;
+			return Self(plugin).manager.Hooks().Remove(plugin, target);
 		}
 
 		static int BXT_CALL BuildNumber(bxt_plugin* plugin)
@@ -232,6 +211,17 @@ namespace Plugins
 		static void* BXT_CALL GameFunction(bxt_plugin* plugin, const char* name)
 		{
 			return HookPoints::Original(name);
+		}
+
+		static int BXT_CALL Offer(bxt_plugin* plugin, const char* name, int version, const void* functions)
+		{
+			auto& self = Self(plugin);
+			return self.manager.Offer(self, name, version, functions);
+		}
+
+		static const void* BXT_CALL Request(bxt_plugin* plugin, const char* name, int min_version)
+		{
+			return Self(plugin).manager.Request(name, min_version);
 		}
 	};
 
@@ -264,6 +254,8 @@ namespace Plugins
 		NativeApi::HookBXT,
 		NativeApi::UnhookBXT,
 		NativeApi::GameFunction,
+		NativeApi::Offer,
+		NativeApi::Request,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)
@@ -274,12 +266,7 @@ namespace Plugins
 	NativePlugin::~NativePlugin()
 	{
 		HookPoints::RemoveAll(Handle());
-
-		// In the reverse order, for when the same function is hooked by the plugin's own detours.
-		while (!hooks.empty()) {
-			Engine().Unhook(&hooks.back()->original);
-			hooks.pop_back();
-		}
+		manager.Hooks().RemoveAll(Handle());
 
 		if (library) {
 			#ifdef _WIN32

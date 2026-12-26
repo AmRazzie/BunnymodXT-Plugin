@@ -32,19 +32,12 @@ namespace Plugins
 			bxt_command_fn function;
 			void* user;
 		};
-		struct Hook
-		{
-			void* target;
-			void* original;
-			void** out;
-		};
 
 		bxt_plugin* Handle() { return reinterpret_cast<bxt_plugin*>(this); }
 
 		void* library = nullptr;
 		std::array<std::vector<EventHandler>, static_cast<size_t>(Event::COUNT)> handlers;
 		std::vector<CommandHandler> commands;
-		std::vector<std::unique_ptr<Hook>> hooks;
 	};
 }
 // [Plugins] Added end.

@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 3;
+	constexpr int API_VERSION = 5;
 
 	enum class Event
 	{
@@ -25,6 +25,8 @@ namespace Plugins
 		TIMER,  // The BXT timer has changed. The text is "start", "stop" or "reset".
 		STUCK,  // The player is stuck during the player movement.
 		UNLOAD, // The plugin is about to be unloaded.
+		PLUGIN_LOAD,   // Another plugin has been loaded. The text is its name.
+		PLUGIN_UNLOAD, // Another plugin is about to be unloaded. The text is its name.
 		COUNT
 	};
 

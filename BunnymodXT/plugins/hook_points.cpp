@@ -3,6 +3,12 @@
 
 #include "hook_points.hpp"
 
+#include "engine.hpp"
+
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
+
 namespace Plugins
 {
 	// The hook points are made before main() in any order, so this can't need a constructor.
@@ -92,6 +98,187 @@ namespace Plugins
 	{
 		const auto point = Find(name);
 		return point ? point->original() : nullptr;
+	}
+
+	namespace
+	{
+		// The instruction, and then the address it reads.
+		constexpr size_t JUMP_SIZE = 16;
+		constexpr size_t JUMP_TARGET = 8;
+		static_assert(sizeof(void*) <= JUMP_SIZE - JUMP_TARGET);
+
+		std::vector<uint8_t*>& FreeJumps()
+		{
+			static std::vector<uint8_t*> jumps;
+			return jumps;
+		}
+	}
+
+	Jump::Jump()
+		: code(nullptr)
+	{
+		auto& free = FreeJumps();
+		if (free.empty()) {
+			// The memory is used again, but never given back to the system.
+			constexpr size_t SIZE = 4096;
+			#ifdef _WIN32
+			const auto memory = VirtualAlloc(NULL, SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+			#else
+			auto memory = mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+			if (memory == MAP_FAILED)
+				memory = nullptr;
+			#endif
+			if (!memory)
+				return;
+			for (size_t offset = SIZE; offset > 0; offset -= JUMP_SIZE)
+				free.push_back(static_cast<uint8_t*>(memory) + offset - JUMP_SIZE);
+		}
+
+		const auto bytes = free.back();
+		free.pop_back();
+		code = bytes;
+		*Target() = nullptr;
+
+		// jmp dword ptr [target]. On 64 bits, where only the tests run, the address is relative to the next instruction.
+		bytes[0] = 0xFF;
+		bytes[1] = 0x25;
+		const auto address = sizeof(void*) == 4
+			? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(Target()))
+			: static_cast<uint32_t>(JUMP_TARGET - 6);
+		std::memcpy(bytes + 2, &address, sizeof(address));
+	}
+
+	Jump::~Jump()
+	{
+		if (code)
+			FreeJumps().push_back(static_cast<uint8_t*>(code));
+	}
+
+	void** Jump::Target() const
+	{
+		return reinterpret_cast<void**>(static_cast<uint8_t*>(code) + JUMP_TARGET);
+	}
+
+	void FunctionHooks::Link(void* target, Function& function)
+	{
+		void* next = function.original ? function.original : target;
+		for (const auto& entry : function.detours) {
+			*entry.next->Target() = next;
+			next = entry.function;
+		}
+		*function.first.Target() = next;
+	}
+
+	bool FunctionHooks::Install(void* target, Function& function)
+	{
+		const auto address = reinterpret_cast<uintptr_t>(target);
+		if (!engine.ReadMemory(address, function.before.data(), function.before.size()))
+			return false;
+
+		// The game can call the function from another thread as soon as it's hooked, so the first plugin's jump gets the
+		// original before that.
+		auto& original = *function.detours.front().next->Target();
+		original = target;
+		if (!engine.Hook(&original, function.first.Address())) {
+			original = target;
+			return false;
+		}
+		function.original = original;
+		engine.ReadMemory(address, function.after.data(), function.after.size());
+		return true;
+	}
+
+	bool FunctionHooks::WasLoadedAgain(void* target, const Function& function)
+	{
+		// The game can load its client and server libraries again, often to the same address, and then the function isn't
+		// hooked anymore. Other changes to its start come from other programs that hook it too, so leave them alone.
+		auto now = function.after;
+		return function.before != function.after
+			&& engine.ReadMemory(reinterpret_cast<uintptr_t>(target), now.data(), now.size())
+			&& now == function.before;
+	}
+
+	bool FunctionHooks::Add(const void* owner, void* target, void* detour, void** original)
+	{
+		if (!target || !detour || !original)
+			return false;
+
+		const auto it = functions.try_emplace(target).first;
+		auto& function = it->second;
+		for (const auto& entry : function.detours)
+			if (entry.owner == owner)
+				return false;
+
+		auto next = std::make_unique<Jump>();
+		if (!function.first || !*next) {
+			if (function.detours.empty())
+				functions.erase(it);
+			return false;
+		}
+
+		if (function.original && WasLoadedAgain(target, function)) {
+			engine.Unhook(&function.original);
+			function.original = nullptr;
+		}
+
+		// The detour can be called before this returns.
+		*original = next->Address();
+		function.detours.push_back({ owner, detour, original, std::move(next) });
+		Link(target, function);
+		if (!function.original && !Install(target, function)) {
+			*original = target;
+			function.detours.pop_back();
+			if (function.detours.empty())
+				functions.erase(it);
+			else
+				Link(target, function);
+			return false;
+		}
+		return true;
+	}
+
+	void FunctionHooks::Remove(std::map<void*, Function>::iterator it, size_t index)
+	{
+		auto& function = it->second;
+		if (function.detours.size() == 1) {
+			if (function.original)
+				engine.Unhook(&function.original);
+			functions.erase(it);
+			return;
+		}
+		// First nothing jumps to the detour anymore, and then its own jump goes away.
+		const auto removed = std::move(function.detours[index]);
+		function.detours.erase(function.detours.begin() + index);
+		Link(it->first, function);
+	}
+
+	bool FunctionHooks::Remove(const void* owner, void* target)
+	{
+		const auto it = functions.find(target);
+		if (it == functions.end())
+			return false;
+		const auto& detours = it->second.detours;
+		for (size_t i = 0; i < detours.size(); ++i)
+			if (detours[i].owner == owner) {
+				// The plugin can still be inside of its detour, so what it calls next has to stay valid.
+				*detours[i].out = target;
+				Remove(it, i);
+				return true;
+			}
+		return false;
+	}
+
+	void FunctionHooks::RemoveAll(const void* owner)
+	{
+		for (auto it = functions.begin(); it != functions.end();) {
+			const auto current = it++;
+			const auto& detours = current->second.detours;
+			for (size_t i = 0; i < detours.size(); ++i)
+				if (detours[i].owner == owner) {
+					Remove(current, i);
+					break;
+				}
+		}
 	}
 }
 // [Plugins] Added end.
