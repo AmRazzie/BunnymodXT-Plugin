@@ -345,6 +345,7 @@ namespace Plugins
 			load_all_later = false;
 			load_later.clear();
 			conflicts.clear();
+			asked.clear();
 			Print("Plugins are off.");
 			return;
 		}
@@ -377,6 +378,8 @@ namespace Plugins
 		for (const auto& info : found)
 			if (remembered.count(Lower(info.name))) {
 				any = true;
+				if (std::find(asked.begin(), asked.end(), info.name) != asked.end())
+					continue;
 				Load(info);
 			}
 
@@ -412,6 +415,8 @@ namespace Plugins
 			if (Lower(info.name) == Lower(name)) {
 				if (depth == 0 && remembered.insert(Lower(name)).second)
 					SaveSettings(true);
+				if (depth == 0)
+					asked.erase(std::remove(asked.begin(), asked.end(), info.name), asked.end());
 				const bool loaded = Load(info);
 				if (depth == 0)
 					ResolveConflicts();
@@ -576,6 +581,7 @@ namespace Plugins
 
 		UnloadAll();
 		conflicts.clear();
+		asked.clear();
 		for (const auto& info : Scan())
 			remembered.insert(Lower(info.name));
 		// Like in SetEnabled(), in case a native plugin crashes the game while loading.
@@ -598,6 +604,7 @@ namespace Plugins
 		load_all_later = false;
 		load_later.clear();
 		conflicts.clear();
+		asked.clear();
 		Print("Unloaded all plugins.");
 	}
 
@@ -618,10 +625,77 @@ namespace Plugins
 		if (depth > 0)
 			return false;
 		load_later.erase(std::remove(load_later.begin(), load_later.end(), Lower(name)), load_later.end());
+		asked.erase(std::remove_if(asked.begin(), asked.end(), [&](const auto& other) { return Lower(other) == Lower(name); }), asked.end());
 
 		Print(removed || forgotten ? "Unloaded plugin " + name + "." : "Plugin " + name + " isn't loaded.");
 		ResolveConflicts();
 		return removed || forgotten;
+	}
+
+	void Manager::Reload(const std::string& name)
+	{
+		if (!enabled) {
+			Print("Plugins are off. Turn them on with bxt_plugins_enable 1.");
+			return;
+		}
+		if (depth > 0) {
+			Print("Plugins can't be unloaded from inside of another plugin.");
+			return;
+		}
+
+		const bool all = Lower(name) == ALL;
+		std::vector<std::string> found;
+		for (const auto& info : Scan())
+			if (all ? Find(info.name) || WillLoad(info.name) : Lower(info.name) == Lower(name))
+				found.push_back(info.name);
+		if (found.empty()) {
+			Print(all ? "No plugins are loaded." : "There's no plugin " + name + " in " + folder.u8string());
+			return;
+		}
+
+		// They stay in the list of loaded plugins, so if the game is closed before the answer, they are loaded the next time.
+		for (const auto& plugin : found) {
+			load_later.erase(std::remove(load_later.begin(), load_later.end(), Lower(plugin)), load_later.end());
+			Print(Remove(plugin) ? "Unloaded plugin " + plugin + "." : "Plugin " + plugin + " isn't loaded.");
+			if (std::find(asked.begin(), asked.end(), plugin) == asked.end())
+				asked.push_back(plugin);
+		}
+		AskToLoad();
+	}
+
+	void Manager::AskToLoad()
+	{
+		if (asked.empty())
+			return;
+
+		if (!answers_registered) {
+			for (const auto answer : { "y", "n", "yes", "no" })
+				engine.RegisterCommand(answer);
+			answers_registered = true;
+		}
+
+		std::string plugins;
+		for (size_t i = 0; i < asked.size(); ++i)
+			plugins += std::string(i == 0 ? "" : i + 1 == asked.size() ? " and " : ", ") + asked[i];
+		Print("Load " + plugins + " again? Y/N");
+	}
+
+	void Manager::AnswerToLoad(bool load)
+	{
+		const auto plugins = std::move(asked);
+		asked.clear();
+		if (load) {
+			for (const auto& plugin : plugins)
+				Load(plugin);
+			return;
+		}
+
+		for (const auto& plugin : plugins) {
+			remembered.erase(Lower(plugin));
+			Print("Plugin " + plugin + " stays unloaded. Load it with bxt_plugins_load " + plugin + ".");
+		}
+		SaveSettings(true);
+		ResolveConflicts();
 	}
 
 	bool Manager::Remove(const std::string& name)
@@ -731,8 +805,11 @@ namespace Plugins
 
 		if (failed)
 			SweepAndResolve();
-		else if (event == Event::MAP && depth == 0)
-			PrintConflict(); // It's easy to miss among everything that is printed when the game starts.
+		else if (event == Event::MAP && depth == 0) {
+			// These are easy to miss among everything that is printed when the game starts.
+			PrintConflict();
+			AskToLoad();
+		}
 	}
 
 	bool Manager::Claim(Plugin& plugin, const std::string& name, std::string& error)
@@ -877,9 +954,22 @@ namespace Plugins
 		}
 
 		// The engine ignores the case of commands.
-		const auto it = commands.find(Lower(args[0]));
-		if (it == commands.end())
+		const auto name = Lower(args[0]);
+		const bool yes = name == "y" || name == "yes";
+		const bool no = name == "n" || name == "no";
+		if ((yes || no) && !asked.empty()) {
+			if (depth == 0)
+				AnswerToLoad(yes);
 			return;
+		}
+
+		const auto it = commands.find(name);
+		if (it == commands.end()) {
+			// The engine doesn't let these be removed after the question, so this is what it would say.
+			if (yes || no)
+				Print("Unknown command: " + args[0]);
+			return;
+		}
 
 		const auto command = it->second;
 		if (!command.plugin) {
@@ -919,6 +1009,8 @@ namespace Plugins
 		value_owners.clear();
 		conflicts.clear();
 		choices_registered = false;
+		asked.clear();
+		answers_registered = false;
 	}
 
 	std::vector<Manager::Loaded> Manager::GetLoaded() const
@@ -970,6 +1062,7 @@ namespace Plugins
 		if (!not_loaded.empty())
 			Print("Unloaded Plugins:" + not_loaded);
 		PrintConflict();
+		AskToLoad();
 	}
 
 	void Manager::PrintInfo(const std::string& name)

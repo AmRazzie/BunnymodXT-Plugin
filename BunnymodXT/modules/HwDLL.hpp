@@ -537,6 +537,7 @@ protected:
 	struct Cmd_BXT_Plugins_Enable;
 	struct Cmd_BXT_Plugins_Load;
 	struct Cmd_BXT_Plugins_Unload;
+	struct Cmd_BXT_Plugins_Reload;
 	struct Cmd_BXT_Plugins_Reset;
 	struct Cmd_BXT_Plugins_List;
 	struct Cmd_BXT_Plugins_Info;

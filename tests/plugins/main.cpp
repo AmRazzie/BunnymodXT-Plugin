@@ -2186,6 +2186,119 @@ static void TestNative()
 	CHECK(!game.manager->AnyLoaded());
 }
 
+// Unloading a plugin, replacing its files, and loading it again after the player's answer.
+static void TestReload()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto file = "plugin" + fs::path(UNLOAD_LIBRARY).extension().string();
+	fs::create_directories(game.folder / "dll");
+	fs::copy_file(UNLOAD_LIBRARY, game.folder / "dll" / file);
+	game.Write("a/main.lua", "print('version 1')");
+	game.Write("b/main.lua", "");
+	const auto loaded = [&] {
+		std::string names;
+		for (const auto& plugin : game.manager->GetLoaded())
+			names += plugin.name + " ";
+		return names;
+	};
+	const auto say = [&](const char* command) {
+		engine.console.clear();
+		game.manager->OnCommand({ command });
+	};
+
+	manager.Reload("a");
+	CHECK(engine.Has("Plugins are off.") && !engine.commands.count("y"));
+	TurnOnAll(manager);
+	game.Wait();
+	CHECK(loaded() == "a b dll ");
+	manager.Unload("b");
+
+	engine.console.clear();
+	manager.Reload("A");
+	CHECK(engine.console == "Unloaded plugin a.\nLoad a again? Y/N\n" && loaded() == "dll ");
+	CHECK(engine.commands.count("y") && engine.commands.count("n") && engine.commands.count("yes") && engine.commands.count("no"));
+	game.Write("a/main.lua", "print('version 2')");
+	game.Wait();
+	CHECK(loaded() == "dll ");
+	say("y");
+	CHECK(engine.Has("version 2") && loaded() == "dll a ");
+
+	// The answers do nothing after that.
+	say("y");
+	CHECK(engine.console == "Unknown command: y\n" && loaded() == "dll a ");
+	say("NO");
+	CHECK(engine.console == "Unknown command: NO\n" && loaded() == "dll a ");
+
+	// The file of a library is free once the game has left it.
+	manager.Reload("dll");
+	game.Wait();
+	std::error_code ec;
+	fs::copy_file(UNLOAD_LIBRARY, game.folder / "dll" / file, fs::copy_options::overwrite_existing, ec);
+	CHECK(!ec);
+	say("YES");
+	CHECK(engine.Has("unload-test: main 1") && loaded() == "a dll ");
+	// Without waiting.
+	manager.Reload("dll");
+	say("yes");
+	CHECK(loaded() == "a ");
+	game.Wait();
+	CHECK(loaded() == "a dll ");
+
+	// The question is repeated in the list and when a map loads.
+	manager.Reload("a");
+	engine.console.clear();
+	manager.PrintList();
+	CHECK(engine.Has("Load a again? Y/N"));
+	engine.console.clear();
+	manager.Dispatch(Event::MAP, "c1a0");
+	CHECK(engine.Has("Load a again? Y/N"));
+	say("n");
+	CHECK(engine.console == "Plugin a stays unloaded. Load it with bxt_plugins_load a.\n" && loaded() == "dll ");
+	manager.SetEnabled(false);
+	manager.SetEnabled(true);
+	game.Wait();
+	CHECK(loaded() == "dll ");
+
+	// Loading or unloading it in another way closes the question.
+	manager.Load("a");
+	manager.Reload("a");
+	manager.Load("a");
+	say("n");
+	CHECK(engine.Has("Unknown command") && loaded() == "dll a ");
+	manager.Reload("a");
+	manager.Unload("A");
+	say("y");
+	CHECK(engine.Has("Unknown command") && loaded() == "dll ");
+	manager.Reload("nope");
+	CHECK(engine.Has("There's no plugin nope"));
+
+	// Several of them.
+	manager.Load("a");
+	engine.console.clear();
+	manager.Reload("all");
+	CHECK(engine.Has("Load a and dll again? Y/N") && loaded().empty());
+	say("y");
+	game.Wait();
+	CHECK(loaded() == "a dll ");
+
+	// All of them are waiting to be loaded, except for the one with the question.
+	manager.Load("all");
+	manager.Reload("a");
+	game.Wait();
+	CHECK(loaded() == "b dll ");
+	say("y");
+	CHECK(loaded() == "b dll a ");
+
+	// The game is closed before the answer.
+	manager.Reload("a");
+	manager.OnEngineUnload();
+	game.manager = std::make_unique<Manager>(engine, game.folder);
+	game.manager->Restore();
+	CHECK(loaded() == "a b dll ");
+}
+
 static cmd_function_t* all_commands;
 static cvar_t* all_variables;
 
@@ -2505,6 +2618,7 @@ int main()
 	TestFunctionHooks();
 	TestNative();
 	TestTogether();
+	TestReload();
 	TestHiding();
 	TestUnloadInside();
 	MeasureTime();

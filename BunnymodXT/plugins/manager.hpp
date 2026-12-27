@@ -32,11 +32,13 @@ namespace Plugins
 		void SetEnabled(bool enable);
 		bool IsEnabled() const { return enabled; }
 
-		// In the three functions below the name can also be "all".
+		// In the four functions below the name can also be "all".
 		// Loads a plugin, or reloads it if it's already loaded.
 		bool Load(const std::string& name);
 		// The plugin stays unloaded, also after restarting the game, until it's loaded with Load().
 		bool Unload(const std::string& name);
+		// Unloads a plugin, and asks the player whether to load it again. Its files can be replaced before the answer.
+		void Reload(const std::string& name);
 		// Sets all variables of the plugin to their default values.
 		void Reset(const std::string& name);
 		void PrintList();
@@ -134,6 +136,8 @@ namespace Plugins
 		void ResolveConflicts();
 		void PrintConflict();
 		void Choose(int number);
+		void AskToLoad();
+		void AnswerToLoad(bool load);
 		// Deletes the plugins in stopped if none of their code can be running anymore, and then loads the plugins that
 		// waited for it. Called at every frame.
 		void DeleteStopped();
@@ -187,6 +191,9 @@ namespace Plugins
 		std::unique_ptr<Conflict> new_conflict; // From the plugin that is running now.
 		std::vector<Conflict> conflicts; // The player is asked about the first one.
 		bool choices_registered = false;
+		// The plugins that Reload() has unloaded, while it waits for the answer.
+		std::vector<std::string> asked;
+		bool answers_registered = false;
 		std::map<std::string, std::string> errors; // By plugin name, for the list.
 	};
 }

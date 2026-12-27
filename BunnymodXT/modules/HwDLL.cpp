@@ -5794,6 +5794,16 @@ struct HwDLL::Cmd_BXT_Plugins_Unload
 	}
 };
 
+struct HwDLL::Cmd_BXT_Plugins_Reload
+{
+	USAGE("Usage: bxt_plugins_reload <plugin name|all>\n Unloads a plugin, and asks if it should be loaded again. Answer with y or n.\n You can replace the plugin's files before you answer.\n");
+
+	static void handler(const char* name)
+	{
+		Plugins::GetManager().Reload(name);
+	}
+};
+
 struct HwDLL::Cmd_BXT_Plugins_Reset
 {
 	USAGE("Usage: bxt_plugins_reset <plugin name|all>\n Sets all variables of a plugin to their default values.\n");
@@ -6094,6 +6104,7 @@ void HwDLL::RegisterCVarsAndCommandsIfNeeded()
 	wrapper::Add<Cmd_BXT_Plugins_Enable, Handler<>, Handler<int>>("bxt_plugins_enable");
 	wrapper::Add<Cmd_BXT_Plugins_Load, Handler<const char*>>("bxt_plugins_load");
 	wrapper::Add<Cmd_BXT_Plugins_Unload, Handler<const char*>>("bxt_plugins_unload");
+	wrapper::Add<Cmd_BXT_Plugins_Reload, Handler<const char*>>("bxt_plugins_reload");
 	wrapper::Add<Cmd_BXT_Plugins_Reset, Handler<const char*>>("bxt_plugins_reset");
 	wrapper::Add<Cmd_BXT_Plugins_List, Handler<>>("bxt_plugins_list");
 	wrapper::Add<Cmd_BXT_Plugins_Info, Handler<const char*>>("bxt_plugins_info");

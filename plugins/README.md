@@ -12,8 +12,9 @@
 | `bxt_plugins_enable 0` | Unloads everything and turns plugins off. |
 | `bxt_plugins_load <name>` | Loads one plugin, or reloads it after a change to its files. It stays loaded until you unload it. |
 | `bxt_plugins_unload <name>` | Unloads one plugin. It stays unloaded until you load it again. |
+| `bxt_plugins_reload <name>` | Unloads one plugin, and asks if it should be loaded again. Replace its files, and then type `y`. With `n` it stays unloaded. |
 | `bxt_plugins_reset <name>` | Sets all variables of one plugin to their default values. |
-| `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. |
+| `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. `bxt_plugins_reload all` is for the loaded ones. |
 | `bxt_plugins_list` | Shows the loaded plugins, and then the unloaded ones. |
 | `bxt_plugins_info <name>` | Shows the version, author, description and error of one plugin, or of `all`. |
 | `_bxt_plugins_hide <name>` | Hides a command or variable from the console's suggestions. Without a name it shows how to use it, and what's hidden. |
