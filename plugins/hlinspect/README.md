@@ -1,6 +1,6 @@
 # HLInspect as a plugin
 
-Shows what the monsters are doing and why. It's a port of [HLInspect](https://github.com/hobokenn/hlinspect). Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`, and only shows things, without changing the game.
+Shows what the monsters are doing and why. It's a port of [HLInspect](https://github.com/hobokenn/hlinspect). Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`, and then `bxt_plugins_load hlinspect`. You only need to do this once. It works with `sv_cheats 0`, and only shows things, without changing the game.
 
 It works on Windows with Half-Life, Opposing Force, Deleted Scenes, Gunman Chronicles and mods that didn't change the monster code much. `hli_status` shows what was found in your version of the game. On your own server only, not in demos.
 

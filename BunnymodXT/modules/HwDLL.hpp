@@ -535,10 +535,10 @@ protected:
 	struct Cmd_BXT_Enable_Big_Map;
 	// [Plugins] Added start: the plugin commands.
 	struct Cmd_BXT_Plugins_Enable;
-	struct Cmd_BXT_Plugin_Load;
-	struct Cmd_BXT_Plugin_Unload;
-	struct Cmd_BXT_Plugin_Reset;
-	struct Cmd_BXT_Plugin_List;
+	struct Cmd_BXT_Plugins_Load;
+	struct Cmd_BXT_Plugins_Unload;
+	struct Cmd_BXT_Plugins_Reset;
+	struct Cmd_BXT_Plugins_List;
 	// [Plugins] Added end.
 	struct Cmd_BXT_CH_CheckPoint_Remove;
 	struct Cmd_BXT_CH_CheckPoint_Remove_After;
