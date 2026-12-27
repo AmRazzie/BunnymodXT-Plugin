@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hidden_commands.hpp"
 #include "hook_points.hpp"
 #include "plugin.hpp"
 
@@ -31,14 +32,25 @@ namespace Plugins
 		void SetEnabled(bool enable);
 		bool IsEnabled() const { return enabled; }
 
-		// In the three functions below the name can also be "all".
+		// In the four functions below the name can also be "all".
 		// Loads a plugin, or reloads it if it's already loaded.
 		bool Load(const std::string& name);
 		// The plugin stays unloaded, also after restarting the game, until it's loaded with Load().
 		bool Unload(const std::string& name);
+		// Unloads a plugin, and asks the player whether to load it again. Its files can be replaced before the answer.
+		void Reload(const std::string& name);
 		// Sets all variables of the plugin to their default values.
 		void Reset(const std::string& name);
 		void PrintList();
+		// Shows what plugin.json says about the plugin, and its error.
+		void PrintInfo(const std::string& name);
+
+		// Hides a command or a variable from the console's suggestions, also after restarting the game. It still works.
+		// In the name * is any text.
+		void Hide(const std::string& name);
+		// The name can also be "all".
+		void Unhide(const std::string& name);
+		void PrintHidden();
 		bool AnyLoaded() const { return !entries.empty(); }
 
 		void Dispatch(Event event, const char* text = "");
@@ -124,9 +136,15 @@ namespace Plugins
 		void ResolveConflicts();
 		void PrintConflict();
 		void Choose(int number);
+		void AskToLoad();
+		void AnswerToLoad(bool load);
 		// Deletes the plugins in stopped if none of their code can be running anymore, and then loads the plugins that
 		// waited for it. Called at every frame.
 		void DeleteStopped();
+		// Whether the plugin is loaded, or the reason why it isn't.
+		std::string State(const Info& info);
+		// Finds out if hidden names are from plugins, from Bunnymod XT or from the game.
+		void GroupHidden();
 		bool WillLoad(const std::string& name) const;
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
@@ -151,6 +169,7 @@ namespace Plugins
 		bool converted = false; // The list was made from the settings of an older version, and isn't saved yet.
 		int depth = 0; // How many calls into plugins are running.
 		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
+		HiddenCommands hidden;
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
 		// Unloaded native plugins, which stay in memory for a moment. A plugin can have a detour around the function that
@@ -172,6 +191,9 @@ namespace Plugins
 		std::unique_ptr<Conflict> new_conflict; // From the plugin that is running now.
 		std::vector<Conflict> conflicts; // The player is asked about the first one.
 		bool choices_registered = false;
+		// The plugins that Reload() has unloaded, while it waits for the answer.
+		std::vector<std::string> asked;
+		bool answers_registered = false;
 		std::map<std::string, std::string> errors; // By plugin name, for the list.
 	};
 }

@@ -3,6 +3,7 @@
 #include "../../BunnymodXT/stdafx.hpp"
 
 #include <clocale>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <iostream>
@@ -218,12 +219,13 @@ struct FakeEngine : IEngine
 
 	bool ReadMemory(uintptr_t address, void* out, size_t size) override
 	{
-		if (address == reinterpret_cast<uintptr_t>(&function) && size <= 16) {
-			// Hooking changes the start of a real function.
-			void* const start[16 / sizeof(void*)] = { function.code };
-			std::memcpy(out, start, size);
-			return true;
-		}
+		for (const auto fake : { &function, &first_command, &first_variable })
+			if (address == reinterpret_cast<uintptr_t>(fake) && size <= 16) {
+				// Hooking changes the start of a real function.
+				void* const start[16 / sizeof(void*)] = { fake->code };
+				std::memcpy(out, start, size);
+				return true;
+			}
 		if (address < memory || address - memory > memory_size || size > memory_size - (address - memory))
 			return false;
 		std::memcpy(out, reinterpret_cast<const void*>(address), size);
@@ -239,6 +241,8 @@ struct FakeEngine : IEngine
 	uintptr_t WorldGraph() override { return world_graph; }
 	void* Interface(const char* name) override
 	{
+		if (!std::strcmp(name, "cl_enginefuncs"))
+			return started ? &functions : nullptr;
 		return std::strcmp(name, "test_function") ? nullptr : &function;
 	}
 	bool Hook(void** target, void* detour) override
@@ -267,6 +271,12 @@ struct FakeEngine : IEngine
 
 	Jump function_memory;
 	FakeFunction& function = *static_cast<FakeFunction*>(function_memory.Address());
+	// Where the console starts to go through all commands and variables.
+	Jump first_command_memory, first_variable_memory;
+	FakeFunction& first_command = *static_cast<FakeFunction*>(first_command_memory.Address());
+	FakeFunction& first_variable = *static_cast<FakeFunction*>(first_variable_memory.Address());
+	cl_enginefunc_t functions{};
+	bool started = false;
 	std::map<FakeFunction*, void*> hooks; // With their original code.
 	bool can_hook = true;
 	int times_hooked = 0;
@@ -411,8 +421,18 @@ static void TestManager()
 
 	engine.console.clear();
 	manager.PrintList();
-	CHECK(engine.Has("- a 1.2 by Someone (script): loaded\n    Says hi."));
-	CHECK(engine.Has("- crash (script): error, main.lua:2: oops"));
+	CHECK(engine.Has("Loaded Plugins:\n - a 1.2\n - b-c\nUnloaded Plugins:\n"));
+	CHECK(engine.Has(" - crash (error, see bxt_plugins_info crash)\n"));
+	CHECK(engine.console.find("Loaded Plugins:") < engine.console.find("Unloaded Plugins:"));
+	CHECK(!engine.Has("Says hi."));
+	engine.console.clear();
+	manager.PrintInfo("A");
+	CHECK(engine.Has("a:\n  State: loaded\n  Version: 1.2\n  Author: Someone\n  Description: Says hi.\n  Type: script\n  Folder: "));
+	CHECK(!engine.Has("crash"));
+	manager.PrintInfo("all");
+	CHECK(engine.Has("crash:\n  State: error, main.lua:2: oops"));
+	manager.PrintInfo("nope");
+	CHECK(engine.Has("There's no plugin nope"));
 
 	// Unloaded commands stay in the engine but do nothing, and work again after loading.
 	engine.console.clear();
@@ -474,7 +494,7 @@ static void TestRemembering()
 	CHECK(loaded() == "");
 	CHECK(engine.Has("you haven't loaded any"));
 	game.manager->PrintList();
-	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugins_load B"));
+	CHECK(engine.Has("Unloaded Plugins:\n - a\n - B\n - crash\n"));
 	CHECK(game.manager->Load("a"));
 	restart();
 	CHECK(loaded() == "a ");
@@ -501,7 +521,7 @@ static void TestRemembering()
 	game.manager->SetEnabled(true);
 	CHECK(loaded() == "a new ");
 	game.manager->PrintList();
-	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugins_load B"));
+	CHECK(engine.Has("Loaded Plugins:\n - a\n - new\nUnloaded Plugins:\n - B\n - crash\n"));
 
 	CHECK(game.manager->Load("B"));
 	restart();
@@ -764,7 +784,9 @@ static void TestConflicts()
 	CHECK(engine.Has("1 - disable a (loaded now)"));
 	engine.console.clear();
 	game.manager->PrintList();
-	CHECK(engine.Has("- b (script): error, it uses BXT_X like a"));
+	CHECK(engine.Has(" - b (error, see bxt_plugins_info b)"));
+	game.manager->PrintInfo("b");
+	CHECK(engine.Has("  State: error, it uses BXT_X like a"));
 	CHECK(engine.Has("2 - disable b"));
 
 	engine.console.clear();
@@ -2164,6 +2186,267 @@ static void TestNative()
 	CHECK(!game.manager->AnyLoaded());
 }
 
+// Unloading a plugin, replacing its files, and loading it again after the player's answer.
+static void TestReload()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto file = "plugin" + fs::path(UNLOAD_LIBRARY).extension().string();
+	fs::create_directories(game.folder / "dll");
+	fs::copy_file(UNLOAD_LIBRARY, game.folder / "dll" / file);
+	game.Write("a/main.lua", "print('version 1')");
+	game.Write("b/main.lua", "");
+	const auto loaded = [&] {
+		std::string names;
+		for (const auto& plugin : game.manager->GetLoaded())
+			names += plugin.name + " ";
+		return names;
+	};
+	const auto say = [&](const char* command) {
+		engine.console.clear();
+		game.manager->OnCommand({ command });
+	};
+
+	manager.Reload("a");
+	CHECK(engine.Has("Plugins are off.") && !engine.commands.count("y"));
+	TurnOnAll(manager);
+	game.Wait();
+	CHECK(loaded() == "a b dll ");
+	manager.Unload("b");
+
+	engine.console.clear();
+	manager.Reload("A");
+	CHECK(engine.console == "Unloaded plugin a.\nLoad a again? Y/N\n" && loaded() == "dll ");
+	CHECK(engine.commands.count("y") && engine.commands.count("n") && engine.commands.count("yes") && engine.commands.count("no"));
+	game.Write("a/main.lua", "print('version 2')");
+	game.Wait();
+	CHECK(loaded() == "dll ");
+	say("y");
+	CHECK(engine.Has("version 2") && loaded() == "dll a ");
+
+	// The answers do nothing after that.
+	say("y");
+	CHECK(engine.console == "Unknown command: y\n" && loaded() == "dll a ");
+	say("NO");
+	CHECK(engine.console == "Unknown command: NO\n" && loaded() == "dll a ");
+
+	// The file of a library is free once the game has left it.
+	manager.Reload("dll");
+	game.Wait();
+	std::error_code ec;
+	fs::copy_file(UNLOAD_LIBRARY, game.folder / "dll" / file, fs::copy_options::overwrite_existing, ec);
+	CHECK(!ec);
+	say("YES");
+	CHECK(engine.Has("unload-test: main 1") && loaded() == "a dll ");
+	// Without waiting.
+	manager.Reload("dll");
+	say("yes");
+	CHECK(loaded() == "a ");
+	game.Wait();
+	CHECK(loaded() == "a dll ");
+
+	// The question is repeated in the list and when a map loads.
+	manager.Reload("a");
+	engine.console.clear();
+	manager.PrintList();
+	CHECK(engine.Has("Load a again? Y/N"));
+	engine.console.clear();
+	manager.Dispatch(Event::MAP, "c1a0");
+	CHECK(engine.Has("Load a again? Y/N"));
+	say("n");
+	CHECK(engine.console == "Plugin a stays unloaded. Load it with bxt_plugins_load a.\n" && loaded() == "dll ");
+	manager.SetEnabled(false);
+	manager.SetEnabled(true);
+	game.Wait();
+	CHECK(loaded() == "dll ");
+
+	// Loading or unloading it in another way closes the question.
+	manager.Load("a");
+	manager.Reload("a");
+	manager.Load("a");
+	say("n");
+	CHECK(engine.Has("Unknown command") && loaded() == "dll a ");
+	manager.Reload("a");
+	manager.Unload("A");
+	say("y");
+	CHECK(engine.Has("Unknown command") && loaded() == "dll ");
+	manager.Reload("nope");
+	CHECK(engine.Has("There's no plugin nope"));
+
+	// Several of them.
+	manager.Load("a");
+	engine.console.clear();
+	manager.Reload("all");
+	CHECK(engine.Has("Load a and dll again? Y/N") && loaded().empty());
+	say("y");
+	game.Wait();
+	CHECK(loaded() == "a dll ");
+
+	// All of them are waiting to be loaded, except for the one with the question.
+	manager.Load("all");
+	manager.Reload("a");
+	game.Wait();
+	CHECK(loaded() == "b dll ");
+	say("y");
+	CHECK(loaded() == "b dll a ");
+
+	// The game is closed before the answer.
+	manager.Reload("a");
+	manager.OnEngineUnload();
+	game.manager = std::make_unique<Manager>(engine, game.folder);
+	game.manager->Restore();
+	CHECK(loaded() == "a b dll ");
+}
+
+static cmd_function_t* all_commands;
+static cvar_t* all_variables;
+
+// Hiding commands and variables from the suggestions of the console.
+static void TestHiding()
+{
+	CHECK(HiddenCommands::Matches("bxt_hud", "BXT_hud") && !HiddenCommands::Matches("bxt_hud", "bxt_hud_x"));
+	CHECK(!HiddenCommands::Matches("bxt_hud_x", "bxt_hud") && !HiddenCommands::Matches("", "a") && HiddenCommands::Matches("*", "a"));
+	CHECK(HiddenCommands::Matches("bxt_*", "bxt_") && HiddenCommands::Matches("*_x", "a_x_x") && !HiddenCommands::Matches("*_x", "a_xy"));
+	CHECK(HiddenCommands::Matches("a*b*c", "aXbXbc") && !HiddenCommands::Matches("a*b*c", "aXcXb"));
+
+	Game game;
+	auto& engine = game.engine;
+	std::deque<std::string> texts;
+	std::deque<cmd_function_t> commands;
+	std::deque<cvar_t> variables;
+	const auto text = [&](const char* value) { return &texts.emplace_back(value)[0]; };
+	const auto add_command = [&](const char* name) {
+		commands.push_back({ all_commands, text(name), [] {}, 0 });
+		all_commands = &commands.back();
+	};
+	const auto add_variable = [&](const char* name, const char* value) {
+		variables.push_back({ text(name), text(value), 0, 0, all_variables });
+		all_variables = &variables.back();
+	};
+	all_commands = nullptr;
+	all_variables = nullptr;
+	for (const auto name : { "bxt_plugin_go", "quit", "+bxt_jump", "map", "bxt_run" })
+		add_command(name);
+	add_variable("fps_max", "72");
+	add_variable("bxt_hud_x", "1");
+	add_variable("bxt_hud_y", "2");
+	add_variable("hud_z", "3");
+	void* (*const first_command)() = [] { return static_cast<void*>(all_commands); };
+	cvar_t* (*const first_variable)() = [] { return all_variables; };
+	engine.first_command.code = reinterpret_cast<void*>(first_command);
+	engine.first_variable.code = reinterpret_cast<void*>(first_variable);
+	engine.functions.pfnGetFirstCmdFunctionHandle = reinterpret_cast<void* (*)()>(&engine.first_command);
+	engine.functions.pfnGetFirstCvarPtr = reinterpret_cast<cvar_t* (*)()>(&engine.first_variable);
+
+	// What the console finds.
+	const auto shown = [&] {
+		std::string names;
+		for (auto command = static_cast<cmd_function_t*>(engine.functions.pfnGetFirstCmdFunctionHandle()); command; command = command->next)
+			names += std::string(command->name) + " ";
+		for (auto variable = engine.functions.pfnGetFirstCvarPtr(); variable; variable = variable->next)
+			names += std::string(variable->name) + "=" + variable->string + " ";
+		return names;
+	};
+	const std::string everything = "bxt_run map +bxt_jump quit bxt_plugin_go hud_z=3 bxt_hud_y=2 bxt_hud_x=1 fps_max=72 ";
+	const auto settings = [&] {
+		std::ifstream file(game.folder / "settings.json", std::ios::binary);
+		std::string json(std::istreambuf_iterator<char>(file), {});
+		json.erase(std::remove_if(json.begin(), json.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)); }), json.end());
+		return json;
+	};
+	const auto restart = [&] {
+		game.manager->OnEngineUnload();
+		CHECK(engine.hooks.empty() && shown() == everything);
+		game.manager = std::make_unique<Manager>(engine, game.folder);
+		engine.console.clear();
+		game.manager->Restore();
+		game.manager->Dispatch(Event::FRAME);
+	};
+
+	// Before the game has started, and with the plugins off.
+	game.Write("a/main.lua", "bxt.command('bxt_plugin_go', function() end)");
+	game.manager->Hide("Quit");
+	CHECK(engine.Has("Nothing is called Quit now"));
+	engine.started = true;
+	CHECK(shown() == everything && engine.hooks.empty());
+	game.manager->Dispatch(Event::FRAME);
+	CHECK(engine.hooks.size() == 2);
+	CHECK(shown() == "bxt_run map +bxt_jump bxt_plugin_go hud_z=3 bxt_hud_y=2 bxt_hud_x=1 fps_max=72 ");
+	CHECK(all_commands == &commands.back() && all_commands->next->next->next == &commands[1]);
+
+	TurnOnAll(*game.manager);
+	engine.console.clear();
+	game.manager->Hide("bxt_hud_*");
+	CHECK(engine.Has("Hid 2 names that match bxt_hud_*."));
+	game.manager->Hide("fps_max");
+	game.manager->Hide("bxt_plugin_go");
+	game.manager->Hide("+bxt_jump");
+	CHECK(engine.Has("Hid fps_max. It still works."));
+	CHECK(shown() == "bxt_run map hud_z=3 ");
+	game.manager->Hide("BXT_HUD_X");
+	CHECK(engine.Has("BXT_HUD_X is already hidden by bxt_hud_*."));
+	game.manager->Hide("two words");
+	CHECK(engine.Has("can't have spaces"));
+	engine.console.clear();
+	game.manager->PrintHidden();
+	CHECK(engine.Has("Hidden from plugins:\n - bxt_plugin_go\nHidden from Bunnymod XT:\n - +bxt_jump\n - bxt_hud_*\n"
+		"Hidden from the game:\n - fps_max\n - quit\n"));
+	const std::string saved = "\"hidden\":{\"plugins\":[\"bxt_plugin_go\"],\"bxt\":[\"+bxt_jump\",\"bxt_hud_*\"],\"game\":[\"fps_max\",\"quit\"]}}";
+	CHECK(settings().find("\"loaded\":[\"a\"]," + saved) != std::string::npos);
+
+	// The game frees the old text when a variable changes, and the console can still have the copy.
+	game.manager->Unhide("bxt_hud_*");
+	auto variable = engine.functions.pfnGetFirstCvarPtr()->next;
+	const auto old = variables[2].string;
+	std::string changed = "5";
+	variables[2].string = &changed[0];
+	old[0] = '?';
+	CHECK(variable->string == std::string("2"));
+	CHECK(shown() == "bxt_run map hud_z=3 bxt_hud_y=5 bxt_hud_x=1 ");
+	old[0] = '2';
+	variables[2].string = old;
+	game.manager->Hide("bxt_hud_*");
+
+	// A plugin that isn't loaded keeps its group.
+	game.manager->SetEnabled(false);
+	restart();
+	CHECK(shown() == "bxt_run map hud_z=3 ");
+	const auto plugin_command = all_commands->next->next->next->next;
+	all_commands->next->next->next->next = nullptr;
+	game.manager->PrintHidden();
+	CHECK(engine.Has("Hidden from plugins:\n - bxt_plugin_go\n"));
+	all_commands->next->next->next->next = plugin_command;
+
+	engine.console.clear();
+	game.manager->Unhide("bxt_hud_x");
+	CHECK(engine.Has("bxt_hud_x is hidden by bxt_hud_*."));
+	game.manager->Unhide("map");
+	CHECK(engine.Has("map isn't hidden."));
+	game.manager->Unhide("QUIT");
+	CHECK(engine.Has("QUIT is shown again."));
+	CHECK(shown() == "bxt_run map quit hud_z=3 ");
+	game.manager->Hide("*");
+	CHECK(shown().empty());
+	game.manager->Unhide("all");
+	CHECK(shown() == everything);
+	restart();
+	CHECK(shown() == everything && engine.hooks.empty());
+
+	// The game's functions can't be hooked. Then nothing is said to be hidden.
+	game.manager->Hide("map");
+	engine.can_hook = false;
+	restart();
+	CHECK(engine.Has("Commands can't be hidden in this version"));
+	engine.console.clear();
+	game.manager->Hide("quit");
+	CHECK(engine.console == "Couldn't hide quit, because commands can't be hidden in this version of the game.\n");
+	CHECK(settings().find("quit") == std::string::npos && shown() == everything);
+	engine.console.clear();
+	game.manager->Dispatch(Event::FRAME);
+	CHECK(engine.console.empty() && shown() == everything);
+}
+
 // The game's function that runs the console commands.
 class HwDLL
 {
@@ -2231,7 +2514,7 @@ static void TestUnloadInside()
 	manager.Dispatch(Event::FRAME);
 	CHECK(!manager.AnyLoaded());
 	manager.PrintList();
-	CHECK(engine.Has("unload-test (native): will be loaded in a moment"));
+	CHECK(engine.Has("Loaded Plugins:\n - unload-test (will be loaded in a moment)\n"));
 	wait_loaded();
 
 	run([&] {
@@ -2335,6 +2618,8 @@ int main()
 	TestFunctionHooks();
 	TestNative();
 	TestTogether();
+	TestReload();
+	TestHiding();
 	TestUnloadInside();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";

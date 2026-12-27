@@ -537,8 +537,12 @@ protected:
 	struct Cmd_BXT_Plugins_Enable;
 	struct Cmd_BXT_Plugins_Load;
 	struct Cmd_BXT_Plugins_Unload;
+	struct Cmd_BXT_Plugins_Reload;
 	struct Cmd_BXT_Plugins_Reset;
 	struct Cmd_BXT_Plugins_List;
+	struct Cmd_BXT_Plugins_Info;
+	struct Cmd_BXT_Plugins_Hide;
+	struct Cmd_BXT_Plugins_Unhide;
 	// [Plugins] Added end.
 	struct Cmd_BXT_CH_CheckPoint_Remove;
 	struct Cmd_BXT_CH_CheckPoint_Remove_After;

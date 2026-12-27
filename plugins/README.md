@@ -12,13 +12,19 @@
 | `bxt_plugins_enable 0` | Unloads everything and turns plugins off. |
 | `bxt_plugins_load <name>` | Loads one plugin, or reloads it after a change to its files. It stays loaded until you unload it. |
 | `bxt_plugins_unload <name>` | Unloads one plugin. It stays unloaded until you load it again. |
+| `bxt_plugins_reload <name>` | Unloads one plugin, and asks if it should be loaded again. Replace its files, and then type `y`. With `n` it stays unloaded. |
 | `bxt_plugins_reset <name>` | Sets all variables of one plugin to their default values. |
-| `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. |
-| `bxt_plugins_list` | Shows the plugins, whether they are loaded, and their errors. |
+| `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. `bxt_plugins_reload all` is for the loaded ones. |
+| `bxt_plugins_list` | Shows the loaded plugins, and then the unloaded ones. |
+| `bxt_plugins_info <name>` | Shows the version, author, description and error of one plugin, or of `all`. |
+| `_bxt_plugins_hide <name>` | Hides a command or variable from the console's suggestions. Without a name it shows how to use it, and what's hidden. |
+| `_bxt_plugins_unhide <name>` | Shows it in the suggestions again. `all` brings back everything. |
 
 All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugins_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
 
 Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
+
+Hidden commands and variables still work when you type them, bind them or run them from a config. They can be from plugins, Bunnymod XT or the game. In the name `*` is any text, so `_bxt_plugins_hide bxt_hud_*` hides everything that starts with `bxt_hud_`. The names are in the `hidden` list in `settings.json`, grouped into `plugins`, `bxt` and `game`.
 
 The variables of the plugins are remembered too. The ones that aren't at their default values are in `settings.json` in the folder of each plugin, so keep that file when you update a plugin. Values from your config files are applied after it.
 
@@ -62,7 +68,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `5`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }

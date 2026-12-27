@@ -647,6 +647,9 @@ namespace Plugins
 	{
 		// Does nothing on Linux, where BXT itself doesn't have hooks of this kind.
 		const auto original = *target;
+		// Old versions of the engine, such as 3248, load hw.dll without marking its code as executable. MinHook doesn't
+		// hook it then, so Bunnymod XT does the same for its own hooks.
+		MemUtils::MarkAsExecutable(original);
 		const std::pair<void**, void*> pair[] = { { target, detour } };
 		MemUtils::detail::Intercept(L"plugin", 1, pair);
 		return *target != original;
