@@ -5761,7 +5761,7 @@ void HwDLL::SetTASLogging(bool enabled)
 // [Plugins] Added start: the plugin commands.
 struct HwDLL::Cmd_BXT_Plugins_Enable
 {
-	USAGE("Usage: bxt_plugins_enable <0|1>\n 1 turns the plugins on and loads the plugins from the bxt_plugins folder, 0 unloads them.\n This is remembered after restarting the game.\n");
+	USAGE("Usage: bxt_plugins_enable <0|1>\n 1 turns the plugins on and loads the ones you have loaded before with bxt_plugin_load, 0 unloads them.\n This is remembered after restarting the game.\n");
 
 	static void handler()
 	{

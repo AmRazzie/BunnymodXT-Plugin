@@ -26,8 +26,8 @@ namespace Plugins
 
 		// Turns the plugins on if they were on when the game was closed. Does nothing after the first call.
 		void Restore();
-		// Turning the plugins on loads everything in the folder except for the plugins the player has unloaded.
-		// Turning them off unloads everything. Both are remembered for the next time the game is started.
+		// Turning the plugins on loads the plugins that the player has loaded before with Load(). New ones in the
+		// folder aren't loaded. Turning them off unloads everything. Both are remembered for the next time the game is started.
 		void SetEnabled(bool enable);
 		bool IsEnabled() const { return enabled; }
 
@@ -141,7 +141,10 @@ namespace Plugins
 		bool enabled = false;
 		bool restored = false;
 		bool enable_at_start = false; // Whether Restore() turns the plugins on.
-		std::set<std::string> unloaded; // Lowercase names of the plugins that the player has unloaded.
+		// Lowercase names of the plugins that the player has loaded and not unloaded. They are loaded when the plugins are
+		// turned on. The ones with errors stay here too, so that they work again after they are fixed.
+		std::set<std::string> remembered;
+		bool converted = false; // The list was made from the settings of an older version, and isn't saved yet.
 		int depth = 0; // How many calls into plugins are running.
 		FunctionHooks hooks; // Plugins remove their hooks when they are destroyed, so this is before them.
 		std::map<std::string, Offered> offered; // By name.
