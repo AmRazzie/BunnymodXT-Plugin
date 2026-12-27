@@ -4,6 +4,7 @@
 
 #include <clocale>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <set>
@@ -67,14 +68,15 @@ struct FakeEntity
 };
 
 // A function of the game that isn't hooked by Bunnymod XT. Its address is the address of this, and hooking it changes
-// what it runs.
+// what it runs. It's in the memory of a Jump, so it can also be called with its address.
 struct FakeFunction
 {
 	static int BXT_CALL Double(int x) { return x * 2; }
 
-	void* code = reinterpret_cast<void*>(&Double);
-	char rest[8] = {};
+	char jump[8];
+	void* code;
 
+	void Reload() { code = reinterpret_cast<void*>(&Double); }
 	int Call(int x) const { return reinterpret_cast<int (BXT_CALL*)(int)>(code)(x); }
 };
 
@@ -216,8 +218,10 @@ struct FakeEngine : IEngine
 
 	bool ReadMemory(uintptr_t address, void* out, size_t size) override
 	{
-		if (address == reinterpret_cast<uintptr_t>(&function) && size <= sizeof(function)) {
-			std::memcpy(out, &function, size);
+		if (address == reinterpret_cast<uintptr_t>(&function) && size <= 16) {
+			// Hooking changes the start of a real function.
+			void* const start[16 / sizeof(void*)] = { function.code };
+			std::memcpy(out, start, size);
 			return true;
 		}
 		if (address < memory || address - memory > memory_size || size > memory_size - (address - memory))
@@ -261,10 +265,17 @@ struct FakeEngine : IEngine
 		++failures;
 	}
 
-	FakeFunction function;
+	Jump function_memory;
+	FakeFunction& function = *static_cast<FakeFunction*>(function_memory.Address());
 	std::map<FakeFunction*, void*> hooks; // With their original code.
 	bool can_hook = true;
 	int times_hooked = 0;
+
+	FakeEngine()
+	{
+		function.Reload();
+		CHECK(function_memory.Target() == &function.code);
+	}
 
 	uintptr_t memory = 0;
 	size_t memory_size = 0;
@@ -324,6 +335,13 @@ struct Game
 		else
 			manager->Load("test");
 		return engine.console;
+	}
+	// Until the unloaded native plugins are gone, and the ones that waited for it are loaded.
+	void Wait()
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(110));
+		manager->Dispatch(Event::FRAME);
+		manager->Dispatch(Event::FRAME);
 	}
 	void Hud()
 	{
@@ -1979,7 +1997,7 @@ static void TestFunctionHooks()
 		CHECK(game.Call(5) == 113);
 		CHECK(engine.times_hooked == 1 && original_a == kept && original_b == kept_b);
 
-		// Unloading the one in the middle, the first and the last.
+		// Unloading the one in the middle, the first and the last. What it called before still gets to the function.
 		CHECK(hooks.Remove(&second, target));
 		CHECK(static_cast<void*>(&game) == reinterpret_cast<void*>(original_b));
 		CHECK(game.Call(5) == 14);
@@ -1992,10 +2010,12 @@ static void TestFunctionHooks()
 		CHECK(engine.times_hooked == 1);
 		hooks.RemoveAll(&third);
 		CHECK(game.Call(5) == 10 && engine.hooks.empty());
+		CHECK(kept(5) == 10 && kept_b(5) == 10 && original_c(5) == 10);
+		hooks.ForgetRemoved();
 
 		// The library is loaded again to the same address. Both plugins hook it again, one after the other.
 		CHECK(hooks.Add(&first, target, a, out_a) && hooks.Add(&second, target, b, out_b));
-		game = {};
+		game.Reload();
 		CHECK(game.Call(5) == 10);
 		CHECK(hooks.Remove(&second, target) && hooks.Add(&second, target, b, out_b));
 		CHECK(game.Call(5) == 110);
@@ -2004,7 +2024,7 @@ static void TestFunctionHooks()
 		CHECK(engine.times_hooked == 3);
 
 		// It can't be hooked again, so the new one is refused, and the others don't stop the game's function.
-		game = {};
+		game.Reload();
 		engine.can_hook = false;
 		CHECK(!hooks.Add(&third, target, c, out_c));
 		engine.can_hook = true;
@@ -2076,6 +2096,7 @@ static void TestTogether()
 
 	reset();
 	CHECK(manager.Load("offer"));
+	game.Wait();
 	CHECK(engine.Has("a-request: load offer 1"));
 	CHECK(engine.Has("script: load offer") || engine.Has("script: load\toffer"));
 	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
@@ -2083,8 +2104,10 @@ static void TestTogether()
 	// Loading it again without unloading it, and the other one after it.
 	reset();
 	CHECK(manager.Load("offer"));
+	game.Wait();
 	CHECK(engine.Has("a-request: unload offer 0, kept 42") && engine.Has("a-request: load offer 1"));
 	CHECK(manager.Load("a-request"));
+	game.Wait();
 	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
 	CHECK(engine.function.Call(5) == 111);
 
@@ -2134,8 +2157,138 @@ static void TestNative()
 
 	CHECK(game.manager->Unload("native-example"));
 	CHECK(game.manager->Load("native-example"));
+	CHECK(!game.manager->AnyLoaded());
+	game.Wait();
+	CHECK(game.manager->AnyLoaded());
 	game.manager->OnEngineUnload();
 	CHECK(!game.manager->AnyLoaded());
+}
+
+// The game's function that runs the console commands.
+class HwDLL
+{
+	HOOK_DECL(void, __cdecl, Cbuf_Execute)
+
+public:
+	static HwDLL& GetInstance()
+	{
+		static HwDLL instance;
+		return instance;
+	}
+	std::function<void()> commands;
+};
+HOOK_DEF_0(HwDLL, void, __cdecl, Cbuf_Execute)
+{
+	commands();
+}
+
+// A native plugin is unloaded and loaded by a command that runs inside of its own detour. This crashed when its library
+// was removed from memory right away.
+static void TestUnloadInside()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto file = "plugin" + fs::path(UNLOAD_LIBRARY).extension().string();
+	fs::create_directories(game.folder / "unload-test");
+	fs::copy_file(UNLOAD_LIBRARY, game.folder / "unload-test" / file);
+	const std::string after = "unload-test: after 10 10, command 0, hook 0\n";
+	const auto run = [&](std::function<void()> commands) {
+		engine.console.clear();
+		HwDLL::GetInstance().commands = std::move(commands);
+		HwDLL::HOOKED_Cbuf_Execute();
+	};
+	const auto loads = [&] {
+		int count = 0;
+		// It's always 1, because the library is new every time.
+		for (size_t at = 0; (at = engine.console.find("unload-test: main 1\n", at)) != std::string::npos; ++at)
+			++count;
+		return count;
+	};
+	const auto wait_loaded = [&] {
+		engine.console.clear();
+		game.Wait();
+		CHECK(loads() == 1 && engine.Has("Loaded plugin unload-test."));
+		CHECK(manager.GetLoaded().size() == 1 && engine.function.Call(5) == 11);
+	};
+
+	TurnOnAll(manager);
+	CHECK(loads() == 1 && engine.function.Call(5) == 11);
+
+	run([&] { CHECK(manager.Unload("unload-test")); });
+	CHECK(engine.Has("Unloaded plugin unload-test.") && engine.Has(after));
+	// It's off right away, and nothing of it runs anymore.
+	CHECK(!manager.AnyLoaded() && engine.function.Call(5) == 10 && engine.hooks.empty());
+	run([] {});
+	CHECK(engine.console.empty());
+	game.Wait();
+	CHECK(!manager.AnyLoaded());
+
+	// Loading it again, first after it's gone, and then before that.
+	CHECK(manager.Load("unload-test") && manager.AnyLoaded());
+	run([&] { CHECK(manager.Load("unload-test")); });
+	CHECK(engine.Has(after) && !manager.AnyLoaded());
+	manager.Dispatch(Event::FRAME);
+	CHECK(!manager.AnyLoaded());
+	manager.PrintList();
+	CHECK(engine.Has("unload-test (native): will be loaded in a moment"));
+	wait_loaded();
+
+	run([&] {
+		manager.Unload("unload-test");
+		manager.Load("unload-test");
+		manager.Load("unload-test");
+	});
+	CHECK(engine.Has(after));
+	wait_loaded();
+
+	run([&] {
+		manager.Load("unload-test");
+		manager.Unload("unload-test");
+	});
+	game.Wait();
+	CHECK(!manager.AnyLoaded() && loads() == 0);
+	CHECK(manager.Load("unload-test"));
+
+	// All of them. The ones without a library also wait, so that the order stays the same.
+	game.Write("script/main.lua", "print('script: main')");
+	CHECK(manager.Load("script"));
+	run([&] { manager.Load("all"); });
+	CHECK(engine.Has(after) && !manager.AnyLoaded());
+	CHECK(manager.Load("script") && !manager.AnyLoaded());
+	engine.console.clear();
+	game.Wait();
+	CHECK(manager.GetLoaded().size() == 2 && loads() == 1);
+	CHECK(engine.console.find("script: main") == engine.console.rfind("script: main"));
+	CHECK(engine.console.find("unload-test: main") > engine.console.find("script: main"));
+
+	run([&] { manager.Unload("all"); });
+	CHECK(engine.Has(after));
+	game.Wait();
+	CHECK(!manager.AnyLoaded());
+	CHECK(manager.Load("unload-test"));
+
+	run([&] { manager.SetEnabled(false); });
+	CHECK(engine.Has(after));
+	manager.SetEnabled(true);
+	manager.SetEnabled(false);
+	game.Wait();
+	CHECK(!manager.AnyLoaded());
+	run([&] {
+		manager.SetEnabled(true);
+		manager.SetEnabled(false);
+		manager.SetEnabled(true);
+	});
+	wait_loaded();
+
+	// The game's libraries go away in the middle of it, and come back.
+	run([&] {
+		manager.OnEngineUnload();
+		manager.Restore();
+	});
+	CHECK(engine.Has(after));
+	wait_loaded();
+	run([&] { manager.SetEnabled(false); });
 }
 
 // How long the plugins take in a frame of a big map.
@@ -2182,6 +2335,7 @@ int main()
 	TestFunctionHooks();
 	TestNative();
 	TestTogether();
+	TestUnloadInside();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

@@ -10,6 +10,10 @@ add_library (plugin-tests-request MODULE EXCLUDE_FROM_ALL together.cpp)
 target_include_directories (plugin-tests-offer PRIVATE "${CMAKE_SOURCE_DIR}/BunnymodXT/plugins")
 target_include_directories (plugin-tests-request PRIVATE "${CMAKE_SOURCE_DIR}/BunnymodXT/plugins")
 
+# Is unloaded while its own code runs.
+add_library (plugin-tests-unload MODULE EXCLUDE_FROM_ALL unload.cpp)
+target_include_directories (plugin-tests-unload PRIVATE "${CMAKE_SOURCE_DIR}/BunnymodXT/plugins")
+
 add_executable (plugin-tests EXCLUDE_FROM_ALL
 	main.cpp
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/hook_points.cpp"
@@ -21,14 +25,15 @@ target_compile_definitions (plugin-tests PRIVATE
 	PLUGINS_FOLDER="${CMAKE_SOURCE_DIR}/plugins"
 	NATIVE_LIBRARY="$<TARGET_FILE:plugin-tests-library>"
 	OFFER_LIBRARY="$<TARGET_FILE:plugin-tests-offer>"
-	REQUEST_LIBRARY="$<TARGET_FILE:plugin-tests-request>")
-set_target_properties (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request PROPERTIES
+	REQUEST_LIBRARY="$<TARGET_FILE:plugin-tests-request>"
+	UNLOAD_LIBRARY="$<TARGET_FILE:plugin-tests-unload>")
+set_target_properties (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload PROPERTIES
 	CXX_STANDARD 17
 	CXX_STANDARD_REQUIRED ON)
 target_link_libraries (plugin-tests hltas-cpp hlstrafe Luau.Compiler Luau.VM)
 if (NOT MSVC)
 	target_link_libraries (plugin-tests dl)
 endif ()
-add_dependencies (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request)
+add_dependencies (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload)
 add_test (NAME plugins COMMAND plugin-tests)
 # [Plugins] Added end.

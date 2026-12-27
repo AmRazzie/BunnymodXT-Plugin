@@ -97,6 +97,8 @@ namespace Plugins
 		bool Add(const void* owner, void* target, void* function, void** original);
 		bool Remove(const void* owner, void* target);
 		void RemoveAll(const void* owner);
+		// Gives back the memory of the removed jumps, for when no removed detour can be running anymore.
+		void ForgetRemoved() { removed.clear(); }
 
 	private:
 		struct Detour
@@ -123,6 +125,8 @@ namespace Plugins
 
 		IEngine& engine;
 		std::map<void*, Function> functions; // By their address in the game.
+		// What the removed detours call. They can still be running, and then they get to the game's function with these.
+		std::vector<std::unique_ptr<Jump>> removed;
 	};
 }
 

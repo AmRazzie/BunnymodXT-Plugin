@@ -18,6 +18,10 @@ namespace Plugins
 	{
 		constexpr char SETTINGS_NAME[] = "settings.json";
 		constexpr char ALL[] = "all";
+		// How long the unloaded native plugins stay in memory. Everything that the main thread was running when they were
+		// unloaded is done at the next frame, and the time is for the other threads.
+		constexpr int STOPPED_FRAMES = 2;
+		constexpr std::chrono::milliseconds STOPPED_TIME(100);
 		constexpr char SCRIPT_NAME[] = "main.lua";
 		#ifdef _WIN32
 		constexpr char LIBRARY_NAME[] = "plugin.dll";
@@ -314,6 +318,8 @@ namespace Plugins
 			// Saved first, in case a native plugin crashes the game while unloading.
 			SaveSettings(false);
 			UnloadAll();
+			load_all_later = false;
+			load_later.clear();
 			conflicts.clear();
 			Print("Plugins are off.");
 			return;
@@ -336,6 +342,12 @@ namespace Plugins
 
 	void Manager::LoadAll()
 	{
+		if (!stopped.empty()) {
+			// All of them together, so that the order of loading stays the same.
+			load_all_later = true;
+			return;
+		}
+
 		const auto found = Scan();
 		bool any = false;
 		for (const auto& info : found)
@@ -401,6 +413,14 @@ namespace Plugins
 			return false;
 		}
 		errors.erase(info.name);
+
+		if (load_all_later)
+			return true;
+		if (std::any_of(stopped.begin(), stopped.end(), [&](const auto& plugin) { return Lower(plugin->info.name) == Lower(info.name); })) {
+			if (std::find(load_later.begin(), load_later.end(), Lower(info.name)) == load_later.end())
+				load_later.push_back(Lower(info.name));
+			return true;
+		}
 
 		auto entry = std::make_unique<Entry>();
 		if (info.type == Type::SCRIPT)
@@ -476,9 +496,51 @@ namespace Plugins
 				name.second = nullptr;
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
-		entry.plugin.reset();
+		if (entry.plugin->Stop()) {
+			stopped.push_back(std::move(entry.plugin));
+			stopped_frames = 0;
+			stopped_time = std::chrono::steady_clock::now();
+		} else {
+			entry.plugin.reset();
+		}
 		if (entry.loaded && on_change)
 			on_change(loaded, false);
+	}
+
+	bool Manager::WillLoad(const std::string& name) const
+	{
+		return (load_all_later && remembered.count(Lower(name)))
+			|| std::find(load_later.begin(), load_later.end(), Lower(name)) != load_later.end();
+	}
+
+	void Manager::DeleteStopped()
+	{
+		if (stopped.empty() || depth > 0)
+			return;
+		if (++stopped_frames < STOPPED_FRAMES || std::chrono::steady_clock::now() - stopped_time < STOPPED_TIME)
+			return;
+
+		stopped.clear();
+		hooks.ForgetRemoved();
+
+		const bool all = load_all_later;
+		const auto names = std::move(load_later);
+		load_all_later = false;
+		load_later.clear();
+		if (!enabled || (!all && names.empty()))
+			return;
+
+		// Like in SetEnabled(), in case a native plugin crashes the game while loading.
+		SaveSettings(false);
+		if (all) {
+			LoadAll();
+		} else {
+			for (const auto& info : Scan())
+				if (std::find(names.begin(), names.end(), Lower(info.name)) != names.end())
+					Load(info);
+			ResolveConflicts();
+		}
+		SaveSettings(true);
 	}
 
 	void Manager::LoadEverything()
@@ -509,6 +571,8 @@ namespace Plugins
 		remembered.clear();
 		SaveSettings(enabled || (!restored && enable_at_start));
 		UnloadAll();
+		load_all_later = false;
+		load_later.clear();
 		conflicts.clear();
 		Print("Unloaded all plugins.");
 	}
@@ -529,6 +593,7 @@ namespace Plugins
 		const bool removed = Remove(name);
 		if (depth > 0)
 			return false;
+		load_later.erase(std::remove(load_later.begin(), load_later.end(), Lower(name)), load_later.end());
 
 		Print(removed || forgotten ? "Unloaded plugin " + name + "." : "Plugin " + name + " isn't loaded.");
 		ResolveConflicts();
@@ -599,6 +664,9 @@ namespace Plugins
 
 	void Manager::Dispatch(Event event, const char* text)
 	{
+		if (event == Event::FRAME)
+			DeleteStopped();
+
 		if (entries.empty())
 			return;
 
@@ -816,6 +884,8 @@ namespace Plugins
 		enabled = false;
 		errors.clear();
 		UnloadAll();
+		load_all_later = false;
+		load_later.clear();
 		commands.clear();
 		names.clear();
 		value_owners.clear();
@@ -848,6 +918,8 @@ namespace Plugins
 			const auto error = errors.find(info.name);
 			if (Find(info.name))
 				line += "loaded";
+			else if (WillLoad(info.name))
+				line += "will be loaded in a moment";
 			else if (!info.error.empty())
 				line += "can't be loaded, " + info.error;
 			else if (!remembered.count(Lower(info.name)))

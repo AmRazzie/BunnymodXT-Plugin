@@ -18,6 +18,7 @@ namespace Plugins
 		bool Load(std::string& error) override;
 		bool OnEvent(Event event, const char* text, std::string& error) override;
 		bool OnCommand(int handler, const std::vector<std::string>& args, std::string& error) override;
+		bool Stop() override;
 
 	private:
 		friend struct NativeApi;
@@ -36,6 +37,7 @@ namespace Plugins
 		bxt_plugin* Handle() { return reinterpret_cast<bxt_plugin*>(this); }
 
 		void* library = nullptr;
+		bool stopped = false; // Its code can still be running, but it can't add anything anymore.
 		std::array<std::vector<EventHandler>, static_cast<size_t>(Event::COUNT)> handlers;
 		std::vector<CommandHandler> commands;
 	};

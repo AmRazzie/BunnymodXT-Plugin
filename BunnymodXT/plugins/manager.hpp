@@ -124,6 +124,10 @@ namespace Plugins
 		void ResolveConflicts();
 		void PrintConflict();
 		void Choose(int number);
+		// Deletes the plugins in stopped if none of their code can be running anymore, and then loads the plugins that
+		// waited for it. Called at every frame.
+		void DeleteStopped();
+		bool WillLoad(const std::string& name) const;
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
 		void SweepAndResolve();
@@ -146,9 +150,19 @@ namespace Plugins
 		std::set<std::string> remembered;
 		bool converted = false; // The list was made from the settings of an older version, and isn't saved yet.
 		int depth = 0; // How many calls into plugins are running.
-		FunctionHooks hooks; // Plugins remove their hooks when they are destroyed, so this is before them.
+		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
+		// Unloaded native plugins, which stay in memory for a moment. A plugin can have a detour around the function that
+		// runs the console commands, so the command that unloads it can be running inside of its own code. The game has to
+		// return from there before the library goes away. Another thread can also be in one of its detours.
+		std::vector<std::unique_ptr<Plugin>> stopped;
+		int stopped_frames = 0; // How many frames have started after the last plugin was stopped.
+		std::chrono::steady_clock::time_point stopped_time;
+		// What to load after that. The same library can't be loaded again before it's gone, because Windows would only
+		// return the old one, with its old state.
+		bool load_all_later = false;
+		std::vector<std::string> load_later; // Lowercase names.
 		std::unordered_map<std::string, Command> commands; // By lowercase name.
 		std::unordered_map<std::string, Plugin*> names; // Lowercase names of the commands and variables in use.
 		// Which plugin the value of a variable comes from, by lowercase name. Variables stay in the engine with their
