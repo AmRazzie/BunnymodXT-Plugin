@@ -240,14 +240,14 @@ namespace Plugins
 	void FunctionHooks::Remove(std::map<void*, Function>::iterator it, size_t index)
 	{
 		auto& function = it->second;
+		*function.detours[index].next->Target() = it->first;
+		removed.push_back(std::move(function.detours[index].next));
 		if (function.detours.size() == 1) {
 			if (function.original)
 				engine.Unhook(&function.original);
 			functions.erase(it);
 			return;
 		}
-		// First nothing jumps to the detour anymore, and then its own jump goes away.
-		const auto removed = std::move(function.detours[index]);
 		function.detours.erase(function.detours.begin() + index);
 		Link(it->first, function);
 	}

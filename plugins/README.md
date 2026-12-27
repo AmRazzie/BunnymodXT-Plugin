@@ -176,4 +176,6 @@ Since API 5 native plugins can work together:
 - `offer` gives a struct with functions a name, and other plugins get it with `request`. For example, a plugin can ask another one where its camera is.
 - `BXT_EVENT_PLUGIN_LOAD` and `BXT_EVENT_PLUGIN_UNLOAD` tell when another plugin comes or goes. The functions of a plugin can't be used after it's unloaded.
 
+After `bxt_plugin_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
+
 Libraries written in Go can't be unloaded, so the game has to be restarted to update them.

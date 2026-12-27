@@ -57,7 +57,7 @@ namespace Plugins
 
 		static void BXT_CALL On(bxt_plugin* plugin, bxt_event event, bxt_event_fn function, void* user)
 		{
-			if (function && event >= 0 && event < BXT_EVENT_COUNT)
+			if (!Self(plugin).stopped && function && event >= 0 && event < BXT_EVENT_COUNT)
 				Self(plugin).handlers[event].push_back({ function, user });
 		}
 
@@ -65,7 +65,7 @@ namespace Plugins
 		{
 			auto& self = Self(plugin);
 			std::string error;
-			if (!function || !self.manager.AddCommand(self, name, static_cast<int>(self.commands.size()), error))
+			if (self.stopped || !function || !self.manager.AddCommand(self, name, static_cast<int>(self.commands.size()), error))
 				return 0;
 			self.commands.push_back({ function, user });
 			return 1;
@@ -75,6 +75,8 @@ namespace Plugins
 		{
 			auto& self = Self(plugin);
 			std::string error;
+			if (self.stopped)
+				return nullptr;
 			return reinterpret_cast<bxt_cvar*>(self.manager.AddCVar(self, name, default_value, error));
 		}
 
@@ -185,7 +187,7 @@ namespace Plugins
 
 		static int BXT_CALL Hook(bxt_plugin* plugin, void* target, void* detour, void** original)
 		{
-			return Self(plugin).manager.Hooks().Add(plugin, target, detour, original);
+			return !Self(plugin).stopped && Self(plugin).manager.Hooks().Add(plugin, target, detour, original);
 		}
 
 		static int BXT_CALL Unhook(bxt_plugin* plugin, void* target)
@@ -200,7 +202,7 @@ namespace Plugins
 
 		static int BXT_CALL HookBXT(bxt_plugin* plugin, const char* name, void* detour, void** next)
 		{
-			return HookPoints::Add(plugin, name, detour, next);
+			return !Self(plugin).stopped && HookPoints::Add(plugin, name, detour, next);
 		}
 
 		static int BXT_CALL UnhookBXT(bxt_plugin* plugin, const char* name)
@@ -216,7 +218,7 @@ namespace Plugins
 		static int BXT_CALL Offer(bxt_plugin* plugin, const char* name, int version, const void* functions)
 		{
 			auto& self = Self(plugin);
-			return self.manager.Offer(self, name, version, functions);
+			return !self.stopped && self.manager.Offer(self, name, version, functions);
 		}
 
 		static const void* BXT_CALL Request(bxt_plugin* plugin, const char* name, int min_version)
@@ -263,10 +265,17 @@ namespace Plugins
 	{
 	}
 
-	NativePlugin::~NativePlugin()
+	bool NativePlugin::Stop()
 	{
+		stopped = true;
 		HookPoints::RemoveAll(Handle());
 		manager.Hooks().RemoveAll(Handle());
+		return library != nullptr;
+	}
+
+	NativePlugin::~NativePlugin()
+	{
+		Stop();
 
 		if (library) {
 			#ifdef _WIN32

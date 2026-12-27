@@ -63,6 +63,10 @@ namespace Plugins
 		virtual bool OnEvent(Event event, const char* text, std::string& error) = 0;
 		virtual bool OnCommand(int handler, const std::vector<std::string>& args, std::string& error) = 0;
 
+		// Called after the last event, when nothing should call the plugin anymore. Returns whether some of its code can
+		// still be running, and then it can't be deleted yet.
+		virtual bool Stop() { return false; }
+
 		IEngine& Engine() const;
 
 		const Info info;
