@@ -1,6 +1,6 @@
 # Tankfird's features as a plugin
 
-Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`. It works with `sv_cheats 0`.
+Copy this folder to `bxt_plugins` next to the Bunnymod XT library and run `bxt_plugins_enable 1`, and then `bxt_plugins_load tankfird`. You only need to do this once. It works with `sv_cheats 0`.
 
 The commands and variables have the same names as in [Tankfird's version](https://github.com/Tankfird/BunnymodXT/tree/testing), with one exception. Bunnymod XT already has `bxt_hud_entities`, which shows all entities, so the list with a range is `bxt_hud_entities_range`.
 
