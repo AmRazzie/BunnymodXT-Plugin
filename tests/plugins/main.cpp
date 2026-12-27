@@ -474,7 +474,7 @@ static void TestRemembering()
 	CHECK(loaded() == "");
 	CHECK(engine.Has("you haven't loaded any"));
 	game.manager->PrintList();
-	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugin_load B"));
+	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugins_load B"));
 	CHECK(game.manager->Load("a"));
 	restart();
 	CHECK(loaded() == "a ");
@@ -501,7 +501,7 @@ static void TestRemembering()
 	game.manager->SetEnabled(true);
 	CHECK(loaded() == "a new ");
 	game.manager->PrintList();
-	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugin_load B"));
+	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugins_load B"));
 
 	CHECK(game.manager->Load("B"));
 	restart();

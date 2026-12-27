@@ -361,8 +361,8 @@ namespace Plugins
 		if (found.empty())
 			Print("Plugins are on, but there are none in " + folder.u8string());
 		else if (!any)
-			Print("Plugins are on, but you haven't loaded any. Load one with bxt_plugin_load <name>, or all of them with"
-				" bxt_plugin_load all. bxt_plugin_list shows their names.");
+			Print("Plugins are on, but you haven't loaded any. Load one with bxt_plugins_load <name>, or all of them with"
+				" bxt_plugins_load all. bxt_plugins_list shows their names.");
 	}
 
 	Manager::Entry* Manager::Find(const std::string& name)
@@ -834,7 +834,7 @@ namespace Plugins
 		}
 
 		const auto name = number == 1 ? conflicts.front().other : conflicts.front().plugin;
-		Print("Disabled plugin " + name + ". You can load it again with bxt_plugin_load " + name + ".");
+		Print("Disabled plugin " + name + ". You can load it again with bxt_plugins_load " + name + ".");
 		Unload(name);
 	}
 
@@ -923,7 +923,7 @@ namespace Plugins
 			else if (!info.error.empty())
 				line += "can't be loaded, " + info.error;
 			else if (!remembered.count(Lower(info.name)))
-				line += "not loaded, load it with bxt_plugin_load " + info.name;
+				line += "not loaded, load it with bxt_plugins_load " + info.name;
 			else if (error != errors.end())
 				line += "error, " + error->second;
 			else

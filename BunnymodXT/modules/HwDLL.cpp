@@ -5761,7 +5761,7 @@ void HwDLL::SetTASLogging(bool enabled)
 // [Plugins] Added start: the plugin commands.
 struct HwDLL::Cmd_BXT_Plugins_Enable
 {
-	USAGE("Usage: bxt_plugins_enable <0|1>\n 1 turns the plugins on and loads the ones you have loaded before with bxt_plugin_load, 0 unloads them.\n This is remembered after restarting the game.\n");
+	USAGE("Usage: bxt_plugins_enable <0|1>\n 1 turns the plugins on and loads the ones you have loaded before with bxt_plugins_load, 0 unloads them.\n This is remembered after restarting the game.\n");
 
 	static void handler()
 	{
@@ -5774,9 +5774,9 @@ struct HwDLL::Cmd_BXT_Plugins_Enable
 	}
 };
 
-struct HwDLL::Cmd_BXT_Plugin_Load
+struct HwDLL::Cmd_BXT_Plugins_Load
 {
-	USAGE("Usage: bxt_plugin_load <plugin name|all>\n Loads a plugin from the bxt_plugins folder, or reloads it if it's already loaded.\n It stays loaded, also after restarting the game, until bxt_plugin_unload.\n");
+	USAGE("Usage: bxt_plugins_load <plugin name|all>\n Loads a plugin from the bxt_plugins folder, or reloads it if it's already loaded.\n It stays loaded, also after restarting the game, until bxt_plugins_unload.\n");
 
 	static void handler(const char* name)
 	{
@@ -5784,9 +5784,9 @@ struct HwDLL::Cmd_BXT_Plugin_Load
 	}
 };
 
-struct HwDLL::Cmd_BXT_Plugin_Unload
+struct HwDLL::Cmd_BXT_Plugins_Unload
 {
-	USAGE("Usage: bxt_plugin_unload <plugin name|all>\n Unloads a plugin. It stays unloaded, also after restarting the game, until bxt_plugin_load.\n");
+	USAGE("Usage: bxt_plugins_unload <plugin name|all>\n Unloads a plugin. It stays unloaded, also after restarting the game, until bxt_plugins_load.\n");
 
 	static void handler(const char* name)
 	{
@@ -5794,9 +5794,9 @@ struct HwDLL::Cmd_BXT_Plugin_Unload
 	}
 };
 
-struct HwDLL::Cmd_BXT_Plugin_Reset
+struct HwDLL::Cmd_BXT_Plugins_Reset
 {
-	USAGE("Usage: bxt_plugin_reset <plugin name|all>\n Sets all variables of a plugin to their default values.\n");
+	USAGE("Usage: bxt_plugins_reset <plugin name|all>\n Sets all variables of a plugin to their default values.\n");
 
 	static void handler(const char* name)
 	{
@@ -5804,7 +5804,7 @@ struct HwDLL::Cmd_BXT_Plugin_Reset
 	}
 };
 
-struct HwDLL::Cmd_BXT_Plugin_List
+struct HwDLL::Cmd_BXT_Plugins_List
 {
 	NO_USAGE();
 
@@ -6050,10 +6050,10 @@ void HwDLL::RegisterCVarsAndCommandsIfNeeded()
 	wrapper::Add<Cmd_BXT_Enable_Big_Map, Handler<>>("bxt_enable_big_map");
 	// [Plugins] Added start: registers the plugin commands.
 	wrapper::Add<Cmd_BXT_Plugins_Enable, Handler<>, Handler<int>>("bxt_plugins_enable");
-	wrapper::Add<Cmd_BXT_Plugin_Load, Handler<const char*>>("bxt_plugin_load");
-	wrapper::Add<Cmd_BXT_Plugin_Unload, Handler<const char*>>("bxt_plugin_unload");
-	wrapper::Add<Cmd_BXT_Plugin_Reset, Handler<const char*>>("bxt_plugin_reset");
-	wrapper::Add<Cmd_BXT_Plugin_List, Handler<>>("bxt_plugin_list");
+	wrapper::Add<Cmd_BXT_Plugins_Load, Handler<const char*>>("bxt_plugins_load");
+	wrapper::Add<Cmd_BXT_Plugins_Unload, Handler<const char*>>("bxt_plugins_unload");
+	wrapper::Add<Cmd_BXT_Plugins_Reset, Handler<const char*>>("bxt_plugins_reset");
+	wrapper::Add<Cmd_BXT_Plugins_List, Handler<>>("bxt_plugins_list");
 	// [Plugins] Added end.
 }
 

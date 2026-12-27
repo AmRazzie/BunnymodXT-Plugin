@@ -4,19 +4,19 @@
 
 1. Make a folder called `bxt_plugins` next to `BunnymodXT-Plugin.dll` (or `libBunnymodXT.so` on Linux).
 2. Copy the plugin's folder into it, for example `bxt_plugins/tankfird/main.lua`.
-3. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugin_load tankfird`, with the name of the plugin's folder. You only need to do this once for each plugin.
+3. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugins_load tankfird`, with the name of the plugin's folder. You only need to do this once for each plugin.
 
 | Command | What it does |
 | --- | --- |
 | `bxt_plugins_enable 1` | Turns plugins on and loads the ones you have loaded before. They are off by default. |
 | `bxt_plugins_enable 0` | Unloads everything and turns plugins off. |
-| `bxt_plugin_load <name>` | Loads one plugin, or reloads it after a change to its files. It stays loaded until you unload it. |
-| `bxt_plugin_unload <name>` | Unloads one plugin. It stays unloaded until you load it again. |
-| `bxt_plugin_reset <name>` | Sets all variables of one plugin to their default values. |
-| `bxt_plugin_load all`, `bxt_plugin_unload all`, `bxt_plugin_reset all` | Do the same for all plugins in the folder. |
-| `bxt_plugin_list` | Shows the plugins, whether they are loaded, and their errors. |
+| `bxt_plugins_load <name>` | Loads one plugin, or reloads it after a change to its files. It stays loaded until you unload it. |
+| `bxt_plugins_unload <name>` | Unloads one plugin. It stays unloaded until you load it again. |
+| `bxt_plugins_reset <name>` | Sets all variables of one plugin to their default values. |
+| `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. |
+| `bxt_plugins_list` | Shows the plugins, whether they are loaded, and their errors. |
 
-All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugin_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
+All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugins_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
 
 Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
 
@@ -33,7 +33,7 @@ Type a number to choose which plugin to disable:
   2 - disable second (not loaded now)
 ```
 
-The question is repeated when a map loads and in `bxt_plugin_list`. `bxt_plugin_load` brings back a disabled plugin.
+The question is repeated when a map loads and in `bxt_plugins_list`. `bxt_plugins_load` brings back a disabled plugin.
 
 Included here:
 
@@ -45,7 +45,7 @@ Included here:
 
 ## Writing a script
 
-A plugin is a folder with `main.lua`, written in [Luau](https://luau.org). The name of the folder can have letters, digits, `-` and `_`. Edit the file, run `bxt_plugin_load <name>`, and the change is in the game.
+A plugin is a folder with `main.lua`, written in [Luau](https://luau.org). The name of the folder can have letters, digits, `-` and `_`. Edit the file, run `bxt_plugins_load <name>`, and the change is in the game.
 
 ```lua
 local enabled = bxt.cvar("bxt_my_plugin_enabled", "1")
@@ -62,7 +62,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugin_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
+The optional `plugin.json` has text for `bxt_plugins_list`. `api` is the lowest plugin API version the plugin needs, currently `5`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
@@ -176,6 +176,6 @@ Since API 5 native plugins can work together:
 - `offer` gives a struct with functions a name, and other plugins get it with `request`. For example, a plugin can ask another one where its camera is.
 - `BXT_EVENT_PLUGIN_LOAD` and `BXT_EVENT_PLUGIN_UNLOAD` tell when another plugin comes or goes. The functions of a plugin can't be used after it's unloaded.
 
-After `bxt_plugin_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
+After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 
 Libraries written in Go can't be unloaded, so the game has to be restarted to update them.
