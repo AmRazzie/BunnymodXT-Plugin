@@ -421,8 +421,8 @@ static void TestManager()
 
 	engine.console.clear();
 	manager.PrintList();
-	CHECK(engine.Has("Loaded Plugins:\n\n* a\n"));
-	CHECK(engine.Has("* crash (error, see bxt_plugins_info crash)\n"));
+	CHECK(engine.Has("Loaded Plugins:\n - a 1.2\n - b-c\nUnloaded Plugins:\n"));
+	CHECK(engine.Has(" - crash (error, see bxt_plugins_info crash)\n"));
 	CHECK(engine.console.find("Loaded Plugins:") < engine.console.find("Unloaded Plugins:"));
 	CHECK(!engine.Has("Says hi."));
 	engine.console.clear();
@@ -494,7 +494,7 @@ static void TestRemembering()
 	CHECK(loaded() == "");
 	CHECK(engine.Has("you haven't loaded any"));
 	game.manager->PrintList();
-	CHECK(engine.Has("Unloaded Plugins:\n\n* a\n* B\n* crash\n"));
+	CHECK(engine.Has("Unloaded Plugins:\n - a\n - B\n - crash\n"));
 	CHECK(game.manager->Load("a"));
 	restart();
 	CHECK(loaded() == "a ");
@@ -521,7 +521,7 @@ static void TestRemembering()
 	game.manager->SetEnabled(true);
 	CHECK(loaded() == "a new ");
 	game.manager->PrintList();
-	CHECK(engine.Has("Loaded Plugins:\n\n* a\n* new\n\nUnloaded Plugins:\n\n* B\n* crash\n"));
+	CHECK(engine.Has("Loaded Plugins:\n - a\n - new\nUnloaded Plugins:\n - B\n - crash\n"));
 
 	CHECK(game.manager->Load("B"));
 	restart();
@@ -784,7 +784,7 @@ static void TestConflicts()
 	CHECK(engine.Has("1 - disable a (loaded now)"));
 	engine.console.clear();
 	game.manager->PrintList();
-	CHECK(engine.Has("* b (error, see bxt_plugins_info b)"));
+	CHECK(engine.Has(" - b (error, see bxt_plugins_info b)"));
 	game.manager->PrintInfo("b");
 	CHECK(engine.Has("  State: error, it uses BXT_X like a"));
 	CHECK(engine.Has("2 - disable b"));
@@ -2277,8 +2277,8 @@ static void TestHiding()
 	CHECK(engine.Has("can't have spaces"));
 	engine.console.clear();
 	game.manager->PrintHidden();
-	CHECK(engine.Has("Hidden from plugins:\n\n* bxt_plugin_go\n\nHidden from Bunnymod XT:\n\n* +bxt_jump\n* bxt_hud_*\n\n"
-		"Hidden from the game:\n\n* fps_max\n* quit\n"));
+	CHECK(engine.Has("Hidden from plugins:\n - bxt_plugin_go\nHidden from Bunnymod XT:\n - +bxt_jump\n - bxt_hud_*\n"
+		"Hidden from the game:\n - fps_max\n - quit\n"));
 	const std::string saved = "\"hidden\":{\"plugins\":[\"bxt_plugin_go\"],\"bxt\":[\"+bxt_jump\",\"bxt_hud_*\"],\"game\":[\"fps_max\",\"quit\"]}}";
 	CHECK(settings().find("\"loaded\":[\"a\"]," + saved) != std::string::npos);
 
@@ -2302,7 +2302,7 @@ static void TestHiding()
 	const auto plugin_command = all_commands->next->next->next->next;
 	all_commands->next->next->next->next = nullptr;
 	game.manager->PrintHidden();
-	CHECK(engine.Has("Hidden from plugins:\n\n* bxt_plugin_go\n"));
+	CHECK(engine.Has("Hidden from plugins:\n - bxt_plugin_go\n"));
 	all_commands->next->next->next->next = plugin_command;
 
 	engine.console.clear();
@@ -2320,11 +2320,15 @@ static void TestHiding()
 	restart();
 	CHECK(shown() == everything && engine.hooks.empty());
 
-	// The game's functions can't be hooked, which is said once.
-	engine.can_hook = false;
+	// The game's functions can't be hooked. Then nothing is said to be hidden.
 	game.manager->Hide("map");
-	game.manager->Dispatch(Event::FRAME);
+	engine.can_hook = false;
+	restart();
 	CHECK(engine.Has("Commands can't be hidden in this version"));
+	engine.console.clear();
+	game.manager->Hide("quit");
+	CHECK(engine.console == "Couldn't hide quit, because commands can't be hidden in this version of the game.\n");
+	CHECK(settings().find("quit") == std::string::npos && shown() == everything);
 	engine.console.clear();
 	game.manager->Dispatch(Event::FRAME);
 	CHECK(engine.console.empty() && shown() == everything);
@@ -2397,7 +2401,7 @@ static void TestUnloadInside()
 	manager.Dispatch(Event::FRAME);
 	CHECK(!manager.AnyLoaded());
 	manager.PrintList();
-	CHECK(engine.Has("Loaded Plugins:\n\n* unload-test (will be loaded in a moment)\n"));
+	CHECK(engine.Has("Loaded Plugins:\n - unload-test (will be loaded in a moment)\n"));
 	wait_loaded();
 
 	run([&] {

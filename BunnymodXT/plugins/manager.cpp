@@ -952,22 +952,23 @@ namespace Plugins
 		std::string loaded, not_loaded;
 		for (const auto& info : found) {
 			const auto state = State(info);
+			const auto line = "\n - " + info.name + (info.version.empty() ? "" : " " + info.version);
 			if (Find(info.name) || WillLoad(info.name))
-				loaded += "* " + info.name + (Find(info.name) ? "" : " (" + state + ")") + "\n";
+				loaded += line + (Find(info.name) ? "" : " (" + state + ")");
 			else if (state.compare(0, 10, "not loaded") == 0)
-				not_loaded += "* " + info.name + "\n";
+				not_loaded += line;
 			else
-				not_loaded += "* " + info.name + " (error, see bxt_plugins_info " + info.name + ")\n";
+				not_loaded += line + " (error, see bxt_plugins_info " + info.name + ")";
 		}
 
 		if (!enabled)
-			Print("Plugins are off. Turn them on with bxt_plugins_enable 1.\n");
+			Print("Plugins are off. Turn them on with bxt_plugins_enable 1.");
 		if (found.empty())
 			Print("There are no plugins in " + folder.u8string());
 		if (!loaded.empty())
-			Print("Loaded Plugins:\n\n" + loaded);
+			Print("Loaded Plugins:" + loaded);
 		if (!not_loaded.empty())
-			Print("Unloaded Plugins:\n\n" + not_loaded);
+			Print("Unloaded Plugins:" + not_loaded);
 		PrintConflict();
 	}
 
@@ -1032,6 +1033,12 @@ namespace Plugins
 
 		const auto count = hidden.FindInGame(key).size();
 		hidden.patterns[key] = HiddenCommands::Group::COUNT;
+		hidden.Update();
+		if (hidden.Failed()) {
+			hidden.patterns.erase(key);
+			Print("Couldn't hide " + name + ", because commands can't be hidden in this version of the game.");
+			return;
+		}
 		GroupHidden();
 		SaveSettings(enabled || (!restored && enable_at_start));
 
@@ -1041,7 +1048,7 @@ namespace Plugins
 			Print("Hid " + std::to_string(count) + (count == 1 ? " name" : " names") + " that match " + name + ". They still work.");
 		else
 			Print("Hid " + name + ". It still works.");
-		Print("Show it again with bxt_plugins_unhide " + name + ".");
+		Print("Show it again with _bxt_plugins_unhide " + name + ".");
 	}
 
 	void Manager::Unhide(const std::string& name)
@@ -1055,7 +1062,7 @@ namespace Plugins
 			Print(pattern ? name + " is still hidden by " + *pattern + "." : name + " is shown again.");
 		} else {
 			const auto pattern = hidden.Find(key.c_str());
-			Print(pattern ? name + " is hidden by " + *pattern + ". Show all of them with bxt_plugins_unhide " + *pattern + "."
+			Print(pattern ? name + " is hidden by " + *pattern + ". Show all of them with _bxt_plugins_unhide " + *pattern + "."
 				: name + " isn't hidden.");
 			return;
 		}
@@ -1075,9 +1082,9 @@ namespace Plugins
 			std::string text;
 			for (const auto& pattern : hidden.patterns)
 				if (static_cast<size_t>(pattern.second) == i)
-					text += "* " + pattern.first + "\n";
+					text += "\n - " + pattern.first;
 			if (!text.empty())
-				Print(std::string(TITLES[i]) + ":\n\n" + text);
+				Print(std::string(TITLES[i]) + ":" + text);
 		}
 	}
 }

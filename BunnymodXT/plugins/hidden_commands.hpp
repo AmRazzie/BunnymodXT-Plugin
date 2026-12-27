@@ -41,6 +41,7 @@ namespace Plugins
 
 		// Hooks the functions once something is hidden and the game has started. Returns false once if they can't be hooked.
 		bool Update();
+		bool Failed() const { return failed; }
 		void OnEngineUnload();
 
 		std::map<std::string, Group> patterns; // Lowercase.

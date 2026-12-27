@@ -16,14 +16,14 @@
 | `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. |
 | `bxt_plugins_list` | Shows the loaded plugins, and then the unloaded ones. |
 | `bxt_plugins_info <name>` | Shows the version, author, description and error of one plugin, or of `all`. |
-| `bxt_plugins_hide <name>` | Hides a command or variable from the console's suggestions. Without a name it shows how to use it, and what's hidden. |
-| `bxt_plugins_unhide <name>` | Shows it in the suggestions again. `all` brings back everything. |
+| `_bxt_plugins_hide <name>` | Hides a command or variable from the console's suggestions. Without a name it shows how to use it, and what's hidden. |
+| `_bxt_plugins_unhide <name>` | Shows it in the suggestions again. `all` brings back everything. |
 
 All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugins_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
 
 Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
 
-Hidden commands and variables still work when you type them, bind them or run them from a config. They can be from plugins, Bunnymod XT or the game. In the name `*` is any text, so `bxt_plugins_hide bxt_hud_*` hides everything that starts with `bxt_hud_`. The names are in the `hidden` list in `settings.json`, grouped into `plugins`, `bxt` and `game`.
+Hidden commands and variables still work when you type them, bind them or run them from a config. They can be from plugins, Bunnymod XT or the game. In the name `*` is any text, so `_bxt_plugins_hide bxt_hud_*` hides everything that starts with `bxt_hud_`. The names are in the `hidden` list in `settings.json`, grouped into `plugins`, `bxt` and `game`.
 
 The variables of the plugins are remembered too. The ones that aren't at their default values are in `settings.json` in the folder of each plugin, so keep that file when you update a plugin. Values from your config files are applied after it.
 
