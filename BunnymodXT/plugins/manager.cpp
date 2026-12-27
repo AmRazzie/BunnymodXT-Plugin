@@ -18,6 +18,8 @@ namespace Plugins
 	{
 		constexpr char SETTINGS_NAME[] = "settings.json";
 		constexpr char ALL[] = "all";
+		// In the order of HiddenCommands::Group.
+		constexpr const char* HIDDEN_GROUPS[] = { "plugins", "bxt", "game" };
 		// How long the unloaded native plugins stay in memory. Everything that the main thread was running when they were
 		// unloaded is done at the next frame, and the time is for the other threads.
 		constexpr int STOPPED_FRAMES = 2;
@@ -44,6 +46,7 @@ namespace Plugins
 		: engine(engine)
 		, folder(std::move(folder))
 		, hooks(engine)
+		, hidden(engine, hooks)
 	{
 		ReadSettings();
 	}
@@ -261,6 +264,16 @@ namespace Plugins
 			converted = true;
 		}
 
+		const auto groups = document.FindMember("hidden");
+		if (groups != document.MemberEnd() && groups->value.IsObject())
+			for (size_t i = 0; i < std::size(HIDDEN_GROUPS); ++i) {
+				const auto names = groups->value.FindMember(HIDDEN_GROUPS[i]);
+				if (names != groups->value.MemberEnd() && names->value.IsArray())
+					for (const auto& name : names->value.GetArray())
+						if (name.IsString() && name.GetStringLength() > 0)
+							hidden.patterns[Lower(name.GetString())] = static_cast<HiddenCommands::Group>(i);
+			}
+
 		const auto enable = document.FindMember("enabled");
 		enable_at_start = enable != document.MemberEnd() && enable->value.IsBool() && enable->value.GetBool();
 	}
@@ -277,6 +290,17 @@ namespace Plugins
 		for (const auto& name : remembered)
 			writer.String(name.c_str());
 		writer.EndArray();
+		writer.Key("hidden");
+		writer.StartObject();
+		for (size_t i = 0; i < std::size(HIDDEN_GROUPS); ++i) {
+			writer.Key(HIDDEN_GROUPS[i]);
+			writer.StartArray();
+			for (const auto& pattern : hidden.patterns)
+				if (static_cast<size_t>(pattern.second) == i)
+					writer.String(pattern.first.c_str());
+			writer.EndArray();
+		}
+		writer.EndObject();
 		writer.EndObject();
 
 		std::ofstream file(folder / SETTINGS_NAME, std::ios::binary | std::ios::trunc);
@@ -664,8 +688,11 @@ namespace Plugins
 
 	void Manager::Dispatch(Event event, const char* text)
 	{
-		if (event == Event::FRAME)
+		if (event == Event::FRAME) {
 			DeleteStopped();
+			if (!hidden.Update())
+				Print("Commands can't be hidden in this version of the game.");
+		}
 
 		if (entries.empty())
 			return;
@@ -884,6 +911,7 @@ namespace Plugins
 		enabled = false;
 		errors.clear();
 		UnloadAll();
+		hidden.OnEngineUnload();
 		load_all_later = false;
 		load_later.clear();
 		commands.clear();
@@ -902,40 +930,155 @@ namespace Plugins
 		return loaded;
 	}
 
+	std::string Manager::State(const Info& info)
+	{
+		if (Find(info.name))
+			return "loaded";
+		if (WillLoad(info.name))
+			return "will be loaded in a moment";
+		if (!info.error.empty())
+			return "can't be loaded, " + info.error;
+		const auto error = errors.find(info.name);
+		if (error != errors.end() && remembered.count(Lower(info.name)))
+			return "error, " + error->second;
+		return "not loaded, load it with bxt_plugins_load " + info.name;
+	}
+
 	void Manager::PrintList()
 	{
-		Print(std::string("Plugins are ") + (enabled ? "on" : "off") + ". Folder: " + folder.u8string());
+		auto found = Scan();
+		std::sort(found.begin(), found.end(), [](const Info& a, const Info& b) { return Lower(a.name) < Lower(b.name); });
 
-		const auto found = Scan();
+		std::string loaded, not_loaded;
 		for (const auto& info : found) {
-			auto line = info.name;
-			if (!info.version.empty())
-				line += " " + info.version;
-			if (!info.author.empty())
-				line += " by " + info.author;
-			line += info.type == Type::SCRIPT ? " (script): " : " (native): ";
-
-			const auto error = errors.find(info.name);
-			if (Find(info.name))
-				line += "loaded";
-			else if (WillLoad(info.name))
-				line += "will be loaded in a moment";
-			else if (!info.error.empty())
-				line += "can't be loaded, " + info.error;
-			else if (!remembered.count(Lower(info.name)))
-				line += "not loaded, load it with bxt_plugins_load " + info.name;
-			else if (error != errors.end())
-				line += "error, " + error->second;
+			const auto state = State(info);
+			if (Find(info.name) || WillLoad(info.name))
+				loaded += "* " + info.name + (Find(info.name) ? "" : " (" + state + ")") + "\n";
+			else if (state.compare(0, 10, "not loaded") == 0)
+				not_loaded += "* " + info.name + "\n";
 			else
-				line += "not loaded";
-
-			Print("- " + line);
-			if (!info.description.empty())
-				Print("    " + info.description);
+				not_loaded += "* " + info.name + " (error, see bxt_plugins_info " + info.name + ")\n";
 		}
+
+		if (!enabled)
+			Print("Plugins are off. Turn them on with bxt_plugins_enable 1.\n");
 		if (found.empty())
-			Print("There are no plugins in the folder.");
+			Print("There are no plugins in " + folder.u8string());
+		if (!loaded.empty())
+			Print("Loaded Plugins:\n\n" + loaded);
+		if (!not_loaded.empty())
+			Print("Unloaded Plugins:\n\n" + not_loaded);
 		PrintConflict();
+	}
+
+	void Manager::PrintInfo(const std::string& name)
+	{
+		const bool all = Lower(name) == ALL;
+		bool any = false;
+		for (const auto& info : Scan()) {
+			if (!all && Lower(info.name) != Lower(name))
+				continue;
+			any = true;
+			Print(info.name + ":");
+			const auto line = [&](const char* title, const std::string& text) {
+				if (!text.empty())
+					Print(std::string("  ") + title + ": " + text);
+			};
+			line("State", State(info));
+			line("Version", info.version);
+			line("Author", info.author);
+			line("Description", info.description);
+			line("Type", info.entry.empty() ? "" : info.type == Type::SCRIPT ? "script" : "native");
+			line("Folder", info.folder.u8string());
+		}
+		if (!any)
+			Print(all ? "There are no plugins in " + folder.u8string() : "There's no plugin " + name + " in " + folder.u8string());
+	}
+
+	void Manager::GroupHidden()
+	{
+		using Group = HiddenCommands::Group;
+		const auto group = [&](const std::string& name) {
+			if (names.count(Lower(name)))
+				return Group::PLUGINS;
+			const auto start = name.find_first_not_of("+-_");
+			return start != std::string::npos && Lower(name).compare(start, 4, "bxt_") == 0 ? Group::BXT : Group::GAME;
+		};
+		for (auto& pattern : hidden.patterns) {
+			// Where most of the names are from. If nothing has the name now, for example because its plugin isn't loaded,
+			// it stays in the group from last time.
+			std::array<int, static_cast<size_t>(Group::COUNT)> counts{};
+			for (const auto& name : hidden.FindInGame(pattern.first))
+				++counts[static_cast<size_t>(group(name))];
+			const auto most = std::max_element(counts.begin(), counts.end());
+			if (*most > 0)
+				pattern.second = static_cast<Group>(most - counts.begin());
+			else if (pattern.second == Group::COUNT)
+				pattern.second = group(pattern.first);
+		}
+	}
+
+	void Manager::Hide(const std::string& name)
+	{
+		const auto key = Lower(name);
+		if (key.empty() || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return c > ' ' && c < 0x7F && c != '"'; })) {
+			Print("Names of commands can't have spaces or special letters.");
+			return;
+		}
+		if (const auto pattern = hidden.Find(key.c_str())) {
+			Print(name + " is already hidden" + (*pattern == key ? "." : " by " + *pattern + "."));
+			return;
+		}
+
+		const auto count = hidden.FindInGame(key).size();
+		hidden.patterns[key] = HiddenCommands::Group::COUNT;
+		GroupHidden();
+		SaveSettings(enabled || (!restored && enable_at_start));
+
+		if (count == 0)
+			Print("Nothing is called " + name + " now, but it will be hidden if it's added later.");
+		else if (key.find('*') != std::string::npos)
+			Print("Hid " + std::to_string(count) + (count == 1 ? " name" : " names") + " that match " + name + ". They still work.");
+		else
+			Print("Hid " + name + ". It still works.");
+		Print("Show it again with bxt_plugins_unhide " + name + ".");
+	}
+
+	void Manager::Unhide(const std::string& name)
+	{
+		const auto key = Lower(name);
+		if (key == ALL && !hidden.patterns.count(key)) {
+			hidden.patterns.clear();
+			Print("Nothing is hidden anymore.");
+		} else if (hidden.patterns.erase(key)) {
+			const auto pattern = hidden.Find(key.c_str());
+			Print(pattern ? name + " is still hidden by " + *pattern + "." : name + " is shown again.");
+		} else {
+			const auto pattern = hidden.Find(key.c_str());
+			Print(pattern ? name + " is hidden by " + *pattern + ". Show all of them with bxt_plugins_unhide " + *pattern + "."
+				: name + " isn't hidden.");
+			return;
+		}
+		GroupHidden();
+		SaveSettings(enabled || (!restored && enable_at_start));
+	}
+
+	void Manager::PrintHidden()
+	{
+		if (hidden.patterns.empty()) {
+			Print("Nothing is hidden.");
+			return;
+		}
+		GroupHidden();
+		constexpr const char* TITLES[] = { "Hidden from plugins", "Hidden from Bunnymod XT", "Hidden from the game" };
+		for (size_t i = 0; i < std::size(TITLES); ++i) {
+			std::string text;
+			for (const auto& pattern : hidden.patterns)
+				if (static_cast<size_t>(pattern.second) == i)
+					text += "* " + pattern.first + "\n";
+			if (!text.empty())
+				Print(std::string(TITLES[i]) + ":\n\n" + text);
+		}
 	}
 }
 // [Plugins] Added end.

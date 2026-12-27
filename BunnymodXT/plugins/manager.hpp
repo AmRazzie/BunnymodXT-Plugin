@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hidden_commands.hpp"
 #include "hook_points.hpp"
 #include "plugin.hpp"
 
@@ -39,6 +40,15 @@ namespace Plugins
 		// Sets all variables of the plugin to their default values.
 		void Reset(const std::string& name);
 		void PrintList();
+		// Shows what plugin.json says about the plugin, and its error.
+		void PrintInfo(const std::string& name);
+
+		// Hides a command or a variable from the console's suggestions, also after restarting the game. It still works.
+		// In the name * is any text.
+		void Hide(const std::string& name);
+		// The name can also be "all".
+		void Unhide(const std::string& name);
+		void PrintHidden();
 		bool AnyLoaded() const { return !entries.empty(); }
 
 		void Dispatch(Event event, const char* text = "");
@@ -127,6 +137,10 @@ namespace Plugins
 		// Deletes the plugins in stopped if none of their code can be running anymore, and then loads the plugins that
 		// waited for it. Called at every frame.
 		void DeleteStopped();
+		// Whether the plugin is loaded, or the reason why it isn't.
+		std::string State(const Info& info);
+		// Finds out if hidden names are from plugins, from Bunnymod XT or from the game.
+		void GroupHidden();
 		bool WillLoad(const std::string& name) const;
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
@@ -151,6 +165,7 @@ namespace Plugins
 		bool converted = false; // The list was made from the settings of an older version, and isn't saved yet.
 		int depth = 0; // How many calls into plugins are running.
 		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
+		HiddenCommands hidden;
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
 		// Unloaded native plugins, which stay in memory for a moment. A plugin can have a detour around the function that

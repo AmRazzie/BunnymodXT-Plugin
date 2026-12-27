@@ -5813,6 +5813,48 @@ struct HwDLL::Cmd_BXT_Plugins_List
 		Plugins::GetManager().PrintList();
 	}
 };
+
+struct HwDLL::Cmd_BXT_Plugins_Info
+{
+	USAGE("Usage: bxt_plugins_info <plugin name|all>\n Shows the version, author, description and errors of a plugin.\n");
+
+	static void handler(const char* name)
+	{
+		Plugins::GetManager().PrintInfo(name);
+	}
+};
+
+struct HwDLL::Cmd_BXT_Plugins_Hide
+{
+	USAGE("Usage: bxt_plugins_hide <name>\n Hides a command or variable from the console's suggestions. It still works.\n In the name * is any text, for example bxt_hud_*\n Show it again with bxt_plugins_unhide <name>\n\n");
+
+	static void handler()
+	{
+		HwDLL::GetInstance().ORIG_Con_Printf("%s", GET_USAGE());
+		Plugins::GetManager().PrintHidden();
+	}
+
+	static void handler(const char* name)
+	{
+		Plugins::GetManager().Hide(name);
+	}
+};
+
+struct HwDLL::Cmd_BXT_Plugins_Unhide
+{
+	USAGE("Usage: bxt_plugins_unhide <name|all>\n Shows a hidden command or variable in the console's suggestions again.\n The name is the same as in bxt_plugins_hide, for example bxt_hud_*\n\n");
+
+	static void handler()
+	{
+		HwDLL::GetInstance().ORIG_Con_Printf("%s", GET_USAGE());
+		Plugins::GetManager().PrintHidden();
+	}
+
+	static void handler(const char* name)
+	{
+		Plugins::GetManager().Unhide(name);
+	}
+};
 // [Plugins] Added end.
 
 void HwDLL::RegisterCVarsAndCommandsIfNeeded()
@@ -6054,6 +6096,9 @@ void HwDLL::RegisterCVarsAndCommandsIfNeeded()
 	wrapper::Add<Cmd_BXT_Plugins_Unload, Handler<const char*>>("bxt_plugins_unload");
 	wrapper::Add<Cmd_BXT_Plugins_Reset, Handler<const char*>>("bxt_plugins_reset");
 	wrapper::Add<Cmd_BXT_Plugins_List, Handler<>>("bxt_plugins_list");
+	wrapper::Add<Cmd_BXT_Plugins_Info, Handler<const char*>>("bxt_plugins_info");
+	wrapper::Add<Cmd_BXT_Plugins_Hide, Handler<>, Handler<const char*>>("bxt_plugins_hide");
+	wrapper::Add<Cmd_BXT_Plugins_Unhide, Handler<>, Handler<const char*>>("bxt_plugins_unhide");
 	// [Plugins] Added end.
 }
 
