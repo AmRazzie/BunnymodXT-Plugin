@@ -4,19 +4,21 @@
 
 1. Make a folder called `bxt_plugins` next to `BunnymodXT-Plugin.dll` (or `libBunnymodXT.so` on Linux).
 2. Copy the plugin's folder into it, for example `bxt_plugins/tankfird/main.lua`.
-3. Run `bxt_plugins_enable 1` in the console. You only need to do this once.
+3. Run `bxt_plugins_enable 1` in the console, and then `bxt_plugin_load tankfird`, with the name of the plugin's folder. You only need to do this once for each plugin.
 
 | Command | What it does |
 | --- | --- |
-| `bxt_plugins_enable 1` | Turns plugins on and loads the plugins in the folder, except for the ones you have unloaded. They are off by default. |
+| `bxt_plugins_enable 1` | Turns plugins on and loads the ones you have loaded before. They are off by default. |
 | `bxt_plugins_enable 0` | Unloads everything and turns plugins off. |
 | `bxt_plugin_load <name>` | Loads one plugin, or reloads it after a change to its files. It stays loaded until you unload it. |
 | `bxt_plugin_unload <name>` | Unloads one plugin. It stays unloaded until you load it again. |
 | `bxt_plugin_reset <name>` | Sets all variables of one plugin to their default values. |
-| `bxt_plugin_load all`, `bxt_plugin_unload all`, `bxt_plugin_reset all` | Do the same for all plugins in the folder. Loading also brings back the ones you have unloaded. |
+| `bxt_plugin_load all`, `bxt_plugin_unload all`, `bxt_plugin_reset all` | Do the same for all plugins in the folder. |
 | `bxt_plugin_list` | Shows the plugins, whether they are loaded, and their errors. |
 
-All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. New plugins in the folder are loaded the next time the game starts. If a plugin crashes the game at startup and you can't turn it off, delete its folder or `settings.json`.
+All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugin_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
+
+Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
 
 The variables of the plugins are remembered too. The ones that aren't at their default values are in `settings.json` in the folder of each plugin, so keep that file when you update a plugin. Values from your config files are applied after it.
 

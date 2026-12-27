@@ -238,11 +238,24 @@ namespace Plugins
 		if (document.HasParseError() || !document.IsObject())
 			return;
 
-		const auto names = document.FindMember("unloaded");
-		if (names != document.MemberEnd() && names->value.IsArray())
+		const auto read_names = [&](const char* key, std::set<std::string>& result) {
+			const auto names = document.FindMember(key);
+			if (names == document.MemberEnd() || !names->value.IsArray())
+				return false;
 			for (const auto& name : names->value.GetArray())
 				if (name.IsString())
-					unloaded.insert(Lower(name.GetString()));
+					result.insert(Lower(name.GetString()));
+			return true;
+		};
+
+		// Older versions remembered the unloaded plugins instead, and loaded all others in the folder.
+		std::set<std::string> unloaded;
+		if (!read_names("loaded", remembered) && read_names("unloaded", unloaded)) {
+			for (const auto& info : Scan())
+				if (!unloaded.count(Lower(info.name)))
+					remembered.insert(Lower(info.name));
+			converted = true;
+		}
 
 		const auto enable = document.FindMember("enabled");
 		enable_at_start = enable != document.MemberEnd() && enable->value.IsBool() && enable->value.GetBool();
@@ -255,9 +268,9 @@ namespace Plugins
 		writer.StartObject();
 		writer.Key("enabled");
 		writer.Bool(enable_next_time);
-		writer.Key("unloaded");
+		writer.Key("loaded");
 		writer.StartArray();
-		for (const auto& name : unloaded)
+		for (const auto& name : remembered)
 			writer.String(name.c_str());
 		writer.EndArray();
 		writer.EndObject();
@@ -278,6 +291,11 @@ namespace Plugins
 		// On Windows this keeps the numbers of Bunnymod XT's own variables right too.
 		const DecimalPoint decimal_point;
 
+		// Otherwise plugins that are added later would be in the converted list too.
+		if (converted)
+			SaveSettings(enabled || enable_at_start);
+		converted = false;
+
 		if (enable_at_start && !enabled)
 			SetEnabled(true);
 	}
@@ -293,9 +311,10 @@ namespace Plugins
 		errors.clear();
 
 		if (!enable) {
+			// Saved first, in case a native plugin crashes the game while unloading.
+			SaveSettings(false);
 			UnloadAll();
 			conflicts.clear();
-			SaveSettings(false);
 			Print("Plugins are off.");
 			return;
 		}
@@ -318,14 +337,20 @@ namespace Plugins
 	void Manager::LoadAll()
 	{
 		const auto found = Scan();
+		bool any = false;
 		for (const auto& info : found)
-			if (!unloaded.count(Lower(info.name)))
+			if (remembered.count(Lower(info.name))) {
+				any = true;
 				Load(info);
+			}
 
 		ResolveConflicts();
 
 		if (found.empty())
 			Print("Plugins are on, but there are none in " + folder.u8string());
+		else if (!any)
+			Print("Plugins are on, but you haven't loaded any. Load one with bxt_plugin_load <name>, or all of them with"
+				" bxt_plugin_load all. bxt_plugin_list shows their names.");
 	}
 
 	Manager::Entry* Manager::Find(const std::string& name)
@@ -349,7 +374,7 @@ namespace Plugins
 
 		for (const auto& info : Scan())
 			if (Lower(info.name) == Lower(name)) {
-				if (depth == 0 && unloaded.erase(Lower(name)))
+				if (depth == 0 && remembered.insert(Lower(name)).second)
 					SaveSettings(true);
 				const bool loaded = Load(info);
 				if (depth == 0)
@@ -465,7 +490,8 @@ namespace Plugins
 
 		UnloadAll();
 		conflicts.clear();
-		unloaded.clear();
+		for (const auto& info : Scan())
+			remembered.insert(Lower(info.name));
 		// Like in SetEnabled(), in case a native plugin crashes the game while loading.
 		SaveSettings(false);
 		LoadAll();
@@ -479,11 +505,11 @@ namespace Plugins
 			return;
 		}
 
+		// Saved first, in case a native plugin crashes the game while unloading.
+		remembered.clear();
+		SaveSettings(enabled || (!restored && enable_at_start));
 		UnloadAll();
 		conflicts.clear();
-		for (const auto& info : Scan())
-			unloaded.insert(Lower(info.name));
-		SaveSettings(enabled || (!restored && enable_at_start));
 		Print("Unloaded all plugins.");
 	}
 
@@ -494,22 +520,19 @@ namespace Plugins
 			return true;
 		}
 
-		const auto found = Scan();
-		const bool exists = std::any_of(found.begin(), found.end(), [&](const Info& info) {
-			return Lower(info.name) == Lower(name);
-		});
-		const bool removed = Remove(name);
+		// Saved first, in case a native plugin crashes the game while unloading. A plugin with an error isn't loaded,
+		// but this keeps it from being tried again.
+		const bool forgotten = depth == 0 && remembered.erase(Lower(name)) > 0;
+		if (forgotten)
+			SaveSettings(enabled || (!restored && enable_at_start));
 
+		const bool removed = Remove(name);
 		if (depth > 0)
 			return false;
 
-		// A plugin with an error isn't loaded, but this keeps it from being tried again.
-		const bool remember = exists && unloaded.insert(Lower(name)).second;
-		if (remember)
-			SaveSettings(enabled || (!restored && enable_at_start));
-		Print(removed || remember ? "Unloaded plugin " + name + "." : "Plugin " + name + " isn't loaded.");
+		Print(removed || forgotten ? "Unloaded plugin " + name + "." : "Plugin " + name + " isn't loaded.");
 		ResolveConflicts();
-		return removed || remember;
+		return removed || forgotten;
 	}
 
 	bool Manager::Remove(const std::string& name)
@@ -702,7 +725,7 @@ namespace Plugins
 		const auto pending = std::move(conflicts);
 		conflicts.clear();
 		for (const auto& conflict : pending) {
-			if (Find(conflict.plugin) || unloaded.count(Lower(conflict.plugin)))
+			if (Find(conflict.plugin) || !remembered.count(Lower(conflict.plugin)))
 				continue;
 			if (Find(conflict.other)) {
 				conflicts.push_back(conflict);
@@ -825,10 +848,10 @@ namespace Plugins
 			const auto error = errors.find(info.name);
 			if (Find(info.name))
 				line += "loaded";
-			else if (unloaded.count(Lower(info.name)))
-				line += "unloaded, load it with bxt_plugin_load " + info.name;
 			else if (!info.error.empty())
 				line += "can't be loaded, " + info.error;
+			else if (!remembered.count(Lower(info.name)))
+				line += "not loaded, load it with bxt_plugin_load " + info.name;
 			else if (error != errors.end())
 				line += "error, " + error->second;
 			else

@@ -278,6 +278,13 @@ struct FakeEngine : IEngine
 };
 
 // A plugin folder which is removed after the test.
+// Only the plugins that the player has loaded are loaded when the plugins are turned on.
+static void TurnOnAll(Manager& manager)
+{
+	manager.SetEnabled(true);
+	manager.Load("all");
+}
+
 struct Game
 {
 	FakeEngine engine;
@@ -313,7 +320,7 @@ struct Game
 	{
 		Write("test/main.lua", source);
 		if (!manager->IsEnabled())
-			manager->SetEnabled(true);
+			TurnOnAll(*manager);
 		else
 			manager->Load("test");
 		return engine.console;
@@ -365,7 +372,7 @@ static void TestManager()
 	CHECK(engine.Has("bxt_plugins_enable 1"));
 	CHECK(!manager.AnyLoaded());
 
-	manager.SetEnabled(true);
+	TurnOnAll(manager);
 	CHECK(engine.Has("Loaded plugin a 1.2."));
 	CHECK(engine.Has("Loaded plugin b-c."));
 	CHECK(engine.Has("bad name can't be loaded: the folder name can only have"));
@@ -444,27 +451,39 @@ static void TestRemembering()
 	restart();
 	CHECK(!game.manager->IsEnabled());
 
+	// Nothing is loaded until the player loads it.
 	game.manager->SetEnabled(true);
+	CHECK(loaded() == "");
+	CHECK(engine.Has("you haven't loaded any"));
+	game.manager->PrintList();
+	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugin_load B"));
+	CHECK(game.manager->Load("a"));
+	restart();
+	CHECK(loaded() == "a ");
+	CHECK(!engine.Has("you haven't loaded any"));
+
+	game.manager->Load("all");
 	CHECK(loaded() == "B a ");
 	restart();
 	CHECK(game.manager->IsEnabled());
 	CHECK(loaded() == "B a ");
 	CHECK(engine.Has("crash was turned off"));
 
-	// Unloaded plugins stay unloaded, also after turning the plugins off and on. New ones are loaded.
+	// Unloaded plugins stay unloaded, also after turning the plugins off and on. New ones aren't loaded.
 	CHECK(game.manager->Unload("b"));
 	CHECK(game.manager->Unload("crash"));
 	CHECK(!game.manager->Unload("crash"));
 	CHECK(!game.manager->Unload("missing"));
 	game.Write("new/main.lua", "");
 	restart();
-	CHECK(loaded() == "a new ");
+	CHECK(loaded() == "a ");
 	CHECK(!engine.Has("crash"));
+	CHECK(game.manager->Load("new"));
 	game.manager->SetEnabled(false);
 	game.manager->SetEnabled(true);
 	CHECK(loaded() == "a new ");
 	game.manager->PrintList();
-	CHECK(engine.Has("- B (script): unloaded, load it with bxt_plugin_load B"));
+	CHECK(engine.Has("- B (script): not loaded, load it with bxt_plugin_load B"));
 
 	CHECK(game.manager->Load("B"));
 	restart();
@@ -493,6 +512,43 @@ static void TestRemembering()
 	game.manager->SetEnabled(true);
 	CHECK(during.find("\"enabled\": false") != std::string::npos);
 
+	game.manager->on_change = nullptr;
+
+	// The list is saved before a plugin is unloaded, in case the game crashes.
+	const auto settings = [&] {
+		std::string text;
+		ReadFile(game.folder / "settings.json", text);
+		return text;
+	};
+	game.manager->on_change = [&](const Manager::Loaded&, bool) { during = settings(); };
+	CHECK(game.manager->Unload("new"));
+	CHECK(during.find("\"enabled\": true") != std::string::npos);
+	CHECK(during.find("\"a\"") != std::string::npos && during.find("\"new\"") == std::string::npos);
+	CHECK(game.manager->Unload("all"));
+	CHECK(during.find("\"a\"") == std::string::npos);
+	CHECK(game.manager->Load("a"));
+	game.manager->SetEnabled(false);
+	CHECK(during.find("\"enabled\": false") != std::string::npos);
+	game.manager->on_change = nullptr;
+
+	// Settings from older versions, with the unloaded plugins, are converted once.
+	game.Write("settings.json", "{ \"enabled\": true, \"unloaded\": [\"b\", \"crash\", \"gone\"] }");
+	restart();
+	CHECK(game.manager->IsEnabled() && loaded() == "a new ");
+	CHECK(settings().find("\"unloaded\"") == std::string::npos);
+	CHECK(game.manager->Unload("new"));
+	restart();
+	CHECK(loaded() == "a ");
+
+	// Also when the plugins are off, so that plugins that are added later aren't in the list.
+	game.Write("settings.json", "{ \"enabled\": false, \"unloaded\": [\"b\", \"crash\"] }");
+	restart();
+	CHECK(!game.manager->IsEnabled());
+	game.Write("later/main.lua", "");
+	restart();
+	game.manager->SetEnabled(true);
+	CHECK(loaded() == "a new ");
+
 	game.Write("settings.json", "{ nope");
 	restart();
 	CHECK(!game.manager->IsEnabled());
@@ -517,7 +573,7 @@ static void TestVariables()
 
 	game.Write("a/main.lua", "local x = bxt.cvar('bxt_x', 1) bxt.cvar('bxt_y', 'text') print('x is', x:string())");
 	game.Write("b/main.lua", "bxt.cvar('bxt_z', 0)");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	game.manager->Dispatch(Event::FRAME);
 	CHECK(settings("a") == "none");
 
@@ -611,7 +667,7 @@ static void TestDecimalComma()
 	Game game;
 	game.Write("a/main.lua", "local x = 0.01 bxt.command('bxt_test', function(n)"
 		"bxt.print(tostring(x), tostring(tonumber(n)), string.format('%.2f', 1.5)) end)");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(game.manager->GetLoaded().size() == 1);
 	std::thread([&] { use_comma(); }).join();
 	game.manager->OnCommand({ "bxt_test", "2.25" });
@@ -630,7 +686,7 @@ static void TestAll()
 	game.Write("All/main.lua", "");
 
 	CHECK(!game.manager->Load("all"));
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(loaded() == 2);
 	CHECK(engine.Has("All can't be loaded: the commands use this name"));
 
@@ -677,7 +733,7 @@ static void TestConflicts()
 	game.Write("d/main.lua", "bxt.command('bxt_a', function() print('from d') end)");
 
 	// The question comes after everything is loaded, one conflict at a time.
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(loaded() == "a c ");
 	CHECK(engine.Has("PLUGIN CONFLICT: a and b both use BXT_X"));
 	CHECK(!engine.Has("a and d both use"));
@@ -992,7 +1048,7 @@ static void TestSpeedMeter()
 {
 	Game game;
 	game.Copy("speed-meter");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	game.engine.player.velocity = { 300, 400, 1000 };
 	game.Hud();
 	game.engine.player.velocity = { 3, 4, 0 };
@@ -1030,7 +1086,7 @@ static void TestTankfird()
 	engine.entities[4].Set(Field::classname, "func_door").Set(Field::avelocity, Vec3{ 0, 0, 0 }).Set(Field::movetype, 7).Set(Field::solid, 4);
 	engine.move = { 1, 2, { { "world", 0, true }, { "*5", 2, true }, { "*9", 4, false } } };
 
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(engine.Has("Loaded plugin tankfird 1.0."));
 
 	// Everything is off at first.
@@ -1247,7 +1303,7 @@ static void TestStrafeGuide()
 	Game game;
 	auto& engine = game.engine;
 	game.Copy("strafe-guide");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(engine.Has("Loaded plugin strafe-guide"));
 	game.Hud();
 	CHECK(engine.texts.empty());
@@ -1429,7 +1485,7 @@ static void TestStrafeGuideStats()
 		Run()
 		{
 			game.Copy("strafe-guide");
-			game.manager->SetEnabled(true);
+			TurnOnAll(*game.manager);
 			player.vx = 320;
 			player.Publish(0, 0);
 		}
@@ -1685,7 +1741,7 @@ static void TestHlinspect(uint32_t state, uint8_t active_sound)
 	engine.entities[5].Set(Field::classname, "info_bigmomma").Set(Field::origin, Vec3{});
 
 	game.Copy("hlinspect");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(engine.Has("Loaded plugin hlinspect 1.0."));
 	game.Hud();
 	game.World();
@@ -2005,7 +2061,7 @@ static void TestTogether()
 	)");
 
 	// The plugin that asks is loaded first.
-	manager.SetEnabled(true);
+	TurnOnAll(manager);
 	CHECK(engine.Has("a-request: load offer 1"));
 	CHECK(engine.function.Call(5) == 211);
 	CHECK(ask() == "answer 42, newer 0, unknown 0\n");
@@ -2058,7 +2114,7 @@ static void TestNative()
 	fs::copy_file(NATIVE_LIBRARY, game.folder / name);
 	game.Write("broken/" + name.substr(name.find('/') + 1), "not a library");
 
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	CHECK(engine.Has("Loaded plugin native-example."));
 	CHECK(engine.Has("Plugin broken was turned off because of an error"));
 
@@ -2091,7 +2147,7 @@ static void MeasureTime()
 	engine.entities.resize(900);
 	for (auto& entity : engine.entities)
 		entity.Set(Field::classname, "func_wall").Set(Field::targetname, "name");
-	game.manager->SetEnabled(true);
+	TurnOnAll(*game.manager);
 	engine.cvars["bxt_hud_entities_range"] = "1";
 
 	constexpr int FRAMES = 300;
