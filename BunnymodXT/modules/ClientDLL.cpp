@@ -12,8 +12,11 @@
 #include "../hud_custom.hpp"
 #include "../triangle_drawing.hpp"
 #include "../discord_integration.hpp"
-// [Plugins] Added start: include for the plugins.
+// [Plugins] Added start: includes for the plugins and for HUD_AddEntity_FromGame().
 #include "../plugins/game_engine.hpp"
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 // [Plugins] Added end.
 #include "../helper_functions.hpp"
 #include <GL/gl.h>
@@ -152,6 +155,27 @@ extern "C" void __cdecl _Z11V_PunchAxisif(int axis, float punch)
 }
 #endif
 
+// [Plugins] Added start: ignores the calls to HUD_AddEntity that come from the client library itself.
+// In some mods HUD_AddEntity does nothing but return 1, and the compiler uses the same code for every other function that
+// does only that. Gunman Chronicles calls it as the VidInit() of its HUD elements, and WON Opposing Force shares it too.
+// Those calls have no entity, so reading it crashes. Only the engine calls the real HUD_AddEntity.
+int __cdecl ClientDLL::HUD_AddEntity_FromGame(int type, cl_entity_s* ent, char* modelname)
+{
+#ifdef _MSC_VER
+	const auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+#else
+	const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+#endif
+
+	const auto& client = GetInstance();
+	const auto base = reinterpret_cast<uintptr_t>(client.m_Base);
+	if (caller >= base && caller - base < client.m_Length)
+		return client.ORIG_HUD_AddEntity(type, ent, modelname);
+
+	return HOOKED_HUD_AddEntity(type, ent, modelname);
+}
+// [Plugins] Added end.
+
 void ClientDLL::Hook(const std::wstring& moduleName, void* moduleHandle, void* moduleBase, size_t moduleLength, bool needToIntercept)
 {
 	Clear(); // Just in case.
@@ -194,7 +218,10 @@ void ClientDLL::Hook(const std::wstring& moduleName, void* moduleHandle, void* m
 			ORIG_HUD_DrawTransparentTriangles, HOOKED_HUD_DrawTransparentTriangles,
 			ORIG_HUD_Key_Event, HOOKED_HUD_Key_Event,
 			ORIG_HUD_UpdateClientData, HOOKED_HUD_UpdateClientData,
-			ORIG_HUD_AddEntity, HOOKED_HUD_AddEntity,
+			// [Plugins] Changed start: ignores the calls that come from the client library itself.
+			// [Plugins] Original: ORIG_HUD_AddEntity, HOOKED_HUD_AddEntity,
+			ORIG_HUD_AddEntity, HUD_AddEntity_FromGame,
+			// [Plugins] Changed end.
 			ORIG_HUD_Shutdown, HOOKED_HUD_Shutdown,
 			ORIG_EV_GetDefaultShellInfo, HOOKED_EV_GetDefaultShellInfo,
 			ORIG_CStudioModelRenderer__StudioCalcAttachments, HOOKED_CStudioModelRenderer__StudioCalcAttachments,
