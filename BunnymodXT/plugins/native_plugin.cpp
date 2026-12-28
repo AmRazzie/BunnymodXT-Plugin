@@ -47,7 +47,7 @@ namespace Plugins
 
 		static void BXT_CALL Print(bxt_plugin* plugin, const char* text)
 		{
-			Engine(plugin).Print(text);
+			Self(plugin).manager.PrintFrom(Self(plugin), text);
 		}
 
 		static void BXT_CALL Run(bxt_plugin* plugin, const char* command)
@@ -225,6 +225,28 @@ namespace Plugins
 		{
 			return Self(plugin).manager.Request(name, min_version);
 		}
+
+		static void BXT_CALL Measure(bxt_plugin* plugin, int on)
+		{
+			if (!Self(plugin).stopped)
+				Self(plugin).manager.Measure(Self(plugin), on != 0);
+		}
+
+		static const char* BXT_CALL PluginTimes(bxt_plugin* plugin, int index, bxt_plugin_times* out)
+		{
+			Manager::Times times;
+			const auto other = index < 0 ? nullptr : Self(plugin).manager.GetTimes(static_cast<size_t>(index), times);
+			if (!other)
+				return nullptr;
+			*out = { times.hud, times.world, times.frame, times.other_events, times.commands };
+			return other->info.name.c_str();
+		}
+
+		static const char* BXT_CALL PrintingPlugin(bxt_plugin* plugin)
+		{
+			const auto printing = Self(plugin).manager.Printing();
+			return printing ? printing->info.name.c_str() : nullptr;
+		}
 	};
 
 	static const bxt_api API = {
@@ -258,6 +280,9 @@ namespace Plugins
 		NativeApi::GameFunction,
 		NativeApi::Offer,
 		NativeApi::Request,
+		NativeApi::Measure,
+		NativeApi::PluginTimes,
+		NativeApi::PrintingPlugin,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

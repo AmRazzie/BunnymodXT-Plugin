@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 5
+#define BXT_PLUGIN_API_VERSION 6
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -88,6 +88,14 @@ typedef struct bxt_screen
 {
 	int width, height, line_height;
 } bxt_screen;
+
+/* Seconds that a plugin has used on the main thread since measuring was turned on. */
+typedef struct bxt_plugin_times
+{
+	double hud, world, frame; /* In these events. */
+	double other_events;
+	double commands;
+} bxt_plugin_times;
 
 typedef void (BXT_CALL *bxt_event_fn)(bxt_plugin* plugin, const char* text, void* user);
 typedef void (BXT_CALL *bxt_command_fn)(bxt_plugin* plugin, int argc, const char* const* argv, void* user);
@@ -223,6 +231,27 @@ typedef struct bxt_api
 	 * there yet. BXT_EVENT_PLUGIN_LOAD tells when to try again.
 	 */
 	const void* (BXT_CALL *request)(bxt_plugin* plugin, const char* name, int min_version);
+
+	/* The functions below were added in version 6. They are for plugins that watch the other ones. */
+
+	/*
+	 * Turns measuring the plugins on (1) or off (0). It's off by default, and while it's on for any plugin, the time of
+	 * all plugins is measured. Unloading the plugin turns it off.
+	 */
+	void (BXT_CALL *measure)(bxt_plugin* plugin, int on);
+	/*
+	 * Gets the name of a loaded plugin and the time it has used. The index starts at 0. Returns NULL if there are no
+	 * more plugins. The name can be used until something is loaded or unloaded.
+	 *
+	 * The time is only from events and commands. What a plugin does in its detours isn't in it, and neither is the time
+	 * that other plugins use in the middle of its events.
+	 */
+	const char* (BXT_CALL *plugin_times)(bxt_plugin* plugin, int index, bxt_plugin_times* out);
+	/*
+	 * The name of the plugin that is printing to the console right now, for detours of the engine's functions for
+	 * printing. Returns NULL if the text isn't from a plugin.
+	 */
+	const char* (BXT_CALL *printing_plugin)(bxt_plugin* plugin);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);
