@@ -488,6 +488,7 @@ namespace Plugins
 			if (other.get() == &entry || other->failed)
 				continue;
 			std::string error;
+			const Timer timer(*this, other->times.other_events);
 			if (!other->plugin->OnEvent(event, entry.plugin->info.name.c_str(), error) || new_conflict)
 				Fail(*other, error);
 		}
@@ -523,6 +524,8 @@ namespace Plugins
 		for (auto& name : names)
 			if (name.second == entry.plugin.get())
 				name.second = nullptr;
+
+		measuring.erase(entry.plugin.get());
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
 		if (entry.plugin->Stop()) {
@@ -760,6 +763,57 @@ namespace Plugins
 		ResolveConflicts();
 	}
 
+	Manager::Timer::Timer(Manager& manager, double& seconds)
+		: manager(manager)
+		, seconds(seconds)
+		, on(!manager.measuring.empty())
+	{
+		if (on) {
+			outer_inside = manager.measured_inside;
+			manager.measured_inside = 0;
+			start = std::chrono::steady_clock::now();
+		}
+	}
+
+	Manager::Timer::~Timer()
+	{
+		if (on) {
+			const auto all = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+			seconds += all - manager.measured_inside;
+			manager.measured_inside = outer_inside + all;
+		}
+	}
+
+	void Manager::Measure(const Plugin& plugin, bool on)
+	{
+		if (!on) {
+			measuring.erase(&plugin);
+			return;
+		}
+		if (measuring.empty())
+			for (auto& entry : entries)
+				entry->times = {};
+		measuring.insert(&plugin);
+	}
+
+	const Plugin* Manager::GetTimes(size_t index, Times& out) const
+	{
+		for (const auto& entry : entries)
+			if (entry->loaded && !entry->failed && index-- == 0) {
+				out = entry->times;
+				return entry->plugin.get();
+			}
+		return nullptr;
+	}
+
+	void Manager::PrintFrom(const Plugin& plugin, const std::string& text)
+	{
+		const auto outer = printing;
+		printing = &plugin;
+		engine.Print(text);
+		printing = outer;
+	}
+
 	void Manager::Dispatch(Event event, const char* text)
 	{
 		if (event == Event::FRAME) {
@@ -785,7 +839,11 @@ namespace Plugins
 				engine.SetLineWidth(1);
 			}
 
+			auto& times = entry->times;
+			auto& seconds = event == Event::HUD ? times.hud : event == Event::WORLD ? times.world
+				: event == Event::FRAME ? times.frame : times.other_events;
 			std::string error;
+			const Timer timer(*this, seconds);
 			if (!entry->plugin->OnEvent(event, text, error) || new_conflict) {
 				Fail(*entry, error);
 				failed = true;
@@ -982,8 +1040,12 @@ namespace Plugins
 				continue;
 
 			std::string error;
+			bool ok;
 			++depth;
-			const bool ok = entry->plugin->OnCommand(command.handler, { args.begin() + 1, args.end() }, error);
+			{
+				const Timer timer(*this, entry->times.commands);
+				ok = entry->plugin->OnCommand(command.handler, { args.begin() + 1, args.end() }, error);
+			}
 			--depth;
 			if (!ok || new_conflict) {
 				Fail(*entry, error);

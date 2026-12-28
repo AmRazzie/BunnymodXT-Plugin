@@ -68,7 +68,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `5`:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `6`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
@@ -181,6 +181,8 @@ Since API 5 native plugins can work together:
 - Several plugins can `hook` the same function. The last plugin that was loaded is called first, and its original is the plugin before it. Plugins made for older versions can do this too, without any changes.
 - `offer` gives a struct with functions a name, and other plugins get it with `request`. For example, a plugin can ask another one where its camera is.
 - `BXT_EVENT_PLUGIN_LOAD` and `BXT_EVENT_PLUGIN_UNLOAD` tell when another plugin comes or goes. The functions of a plugin can't be used after it's unloaded.
+
+Since API 6 a native plugin can watch the others. After `measure(plugin, 1)`, `plugin_times` gives the time that each plugin has used in its events and commands. In a detour of the function that prints to the console, `printing_plugin` tells which plugin the text is from.
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 

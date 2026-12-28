@@ -115,7 +115,13 @@ struct FakeEngine : IEngine
 	RenderMode mode = RenderMode::NORMAL;
 	Color color{};
 
-	void Print(const std::string& text) override { console += text; }
+	void Print(const std::string& text) override
+	{
+		console += text;
+		if (on_print)
+			on_print();
+	}
+	std::function<void()> on_print;
 	void RunCommand(const std::string& text) override { commands_run.push_back(text); }
 
 	CVar* RegisterCVar(const std::string& name, const std::string& value) override
@@ -907,7 +913,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 5)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 6)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -2187,6 +2193,106 @@ static void TestNative()
 }
 
 // Unloading a plugin, replacing its files, and loading it again after the player's answer.
+// A native plugin that measures the others, and finds out who prints.
+static void TestWatching()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto library = fs::path(WATCH_LIBRARY);
+	fs::create_directories(game.folder / "watch");
+	fs::copy_file(library, game.folder / "watch" / ("plugin" + library.extension().string()));
+	game.Write("slow/main.lua", R"(
+		local function wait(ms)
+			local start = bxt.clock()
+			while bxt.clock() - start < ms / 1000 do end
+		end
+		bxt.on("hud", function() wait(20) end)
+		bxt.on("frame", function() wait(10) end)
+		bxt.on("map", function() wait(30) end)
+		bxt.command("bxt_slow", function() wait(40) print("done") end)
+	)");
+	game.Write("still/main.lua", "bxt.on('hud', function() end)");
+	TurnOnAll(manager);
+
+	struct Milliseconds { int hud = -1, world = -1, frame = -1, other = -1, commands = -1; };
+	const auto times = [&](const std::string& name) {
+		engine.console.clear();
+		manager.OnCommand({ "bxt_watch_times" });
+		Milliseconds ms;
+		const auto at = engine.console.find(name + ": ");
+		if (at != std::string::npos)
+			std::sscanf(engine.console.c_str() + at + name.size() + 2, "%d %d %d %d %d", &ms.hud, &ms.world, &ms.frame, &ms.other, &ms.commands);
+		return ms;
+	};
+	const auto run = [&] {
+		game.Hud();
+		game.World();
+		manager.Dispatch(Event::FRAME);
+		manager.Dispatch(Event::MAP, "c1a0");
+		manager.OnCommand({ "bxt_slow" });
+	};
+
+	run();
+	auto slow = times("slow");
+	CHECK(slow.hud == 0 && slow.world == 0 && slow.frame == 0 && slow.other == 0 && slow.commands == 0);
+	CHECK(!engine.Has("wrong index"));
+
+	manager.OnCommand({ "bxt_watch", "1" });
+	run();
+	slow = times("slow");
+	// The computer can be busy with something else, so these have no exact upper limit.
+	CHECK(slow.hud >= 20 && slow.hud < 200 && slow.world < 20 && slow.frame >= 10 && slow.frame < 200);
+	CHECK(slow.other >= 30 && slow.other < 200 && slow.commands >= 40 && slow.commands < 200);
+	const auto still = times("still");
+	CHECK(still.hud >= 0 && still.hud < 20 && still.commands == 0);
+	CHECK(times("nothing").hud == -1);
+
+	manager.OnCommand({ "bxt_watch", "0" });
+	const auto before = times("slow");
+	run();
+	CHECK(times("slow").hud == before.hud);
+	manager.OnCommand({ "bxt_watch", "1" });
+	CHECK(times("slow").hud == 0);
+
+	// Whose text it is.
+	std::vector<std::string> printed;
+	engine.on_print = [&] { printed.push_back(manager.Printing() ? manager.Printing()->info.name : ""); };
+	manager.OnCommand({ "bxt_slow" });
+	manager.PrintList();
+	CHECK(printed.size() >= 2 && printed[0] == "slow" && printed[1].empty());
+	engine.on_print = nullptr;
+
+	// Unloading the plugin that measures ends it.
+	CHECK(manager.Unload("watch"));
+	Manager::Times now, later;
+	CHECK(manager.GetTimes(0, now));
+	run();
+	CHECK(manager.GetTimes(0, later) && later.hud == now.hud && later.commands == now.commands);
+	CHECK(!manager.GetTimes(2, now));
+}
+
+// A plugin that makes another one run in the middle of its own event only gets its own time.
+static void TestTimesInside()
+{
+	Game game;
+	auto& manager = *game.manager;
+	const std::string wait = "local start = bxt.clock() while bxt.clock() - start < 0.03 do end ";
+	game.Write("inner/main.lua", "bxt.command('bxt_inner', function() " + wait + " end)");
+	game.Write("outer/main.lua", "bxt.on('hud', function() print('now') " + wait + " end)");
+	TurnOnAll(manager);
+	Manager::Times inner, outer;
+	const auto plugin = manager.GetTimes(0, inner);
+	CHECK(plugin && plugin->info.name == "inner");
+	manager.Measure(*plugin, true);
+	game.engine.on_print = [&] { manager.OnCommand({ "bxt_inner" }); };
+	game.Hud();
+	game.engine.on_print = nullptr;
+	CHECK(manager.GetTimes(0, inner) && manager.GetTimes(1, outer));
+	CHECK(inner.commands >= 0.03 && inner.hud < 0.03);
+	CHECK(outer.hud >= 0.03 && outer.hud < inner.commands + 0.02);
+}
+
 static void TestReload()
 {
 	Game game;
@@ -2618,6 +2724,8 @@ int main()
 	TestFunctionHooks();
 	TestNative();
 	TestTogether();
+	TestWatching();
+	TestTimesInside();
 	TestReload();
 	TestHiding();
 	TestUnloadInside();

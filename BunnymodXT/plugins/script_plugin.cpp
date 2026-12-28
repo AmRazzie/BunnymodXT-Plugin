@@ -141,7 +141,7 @@ namespace Plugins
 				lua_pop(L, 1);
 			}
 			text += '\n';
-			Engine(L).Print(text);
+			Self(L).manager.PrintFrom(Self(L), text);
 			return 0;
 		}
 

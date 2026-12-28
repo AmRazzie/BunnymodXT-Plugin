@@ -73,6 +73,21 @@ namespace Plugins
 		// Returns null if nothing with this name is offered, or its version is older.
 		const void* Request(const std::string& name, int min_version) const;
 
+		// Prints a text that comes from the plugin itself.
+		void PrintFrom(const Plugin& plugin, const std::string& text);
+		// The plugin that is in PrintFrom() now, or null.
+		const Plugin* Printing() const { return printing; }
+
+		// Seconds that a plugin has used in each kind of call since measuring was turned on.
+		struct Times
+		{
+			double hud = 0, world = 0, frame = 0, other_events = 0, commands = 0;
+		};
+		// Measures while at least one plugin wants it.
+		void Measure(const Plugin& plugin, bool on);
+		// Returns null if there are fewer plugins.
+		const Plugin* GetTimes(size_t index, Times& out) const;
+
 		struct Loaded
 		{
 			std::string name;
@@ -99,6 +114,23 @@ namespace Plugins
 			std::map<std::string, Variable> variables; // By name.
 			std::map<std::string, std::string> saved; // Changed values from the plugin's settings file, by name.
 			bool save_failed = false;
+			Times times;
+		};
+		// While this exists, the time goes to the plugin, except for what is measured inside of this for another one.
+		class Timer
+		{
+		public:
+			Timer(Manager& manager, double& seconds);
+			~Timer();
+			Timer(const Timer&) = delete;
+			Timer& operator=(const Timer&) = delete;
+
+		private:
+			Manager& manager;
+			double& seconds;
+			const bool on;
+			double outer_inside = 0;
+			std::chrono::steady_clock::time_point start;
 		};
 		struct Command
 		{
@@ -168,6 +200,9 @@ namespace Plugins
 		std::set<std::string> remembered;
 		bool converted = false; // The list was made from the settings of an older version, and isn't saved yet.
 		int depth = 0; // How many calls into plugins are running.
+		std::set<const Plugin*> measuring; // The plugins that want the times.
+		double measured_inside = 0; // Seconds of the timers that have ended inside of the current one.
+		const Plugin* printing = nullptr;
 		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
 		HiddenCommands hidden;
 		std::map<std::string, Offered> offered; // By name.
