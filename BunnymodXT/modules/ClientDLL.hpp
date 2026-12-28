@@ -51,6 +51,10 @@ class ClientDLL : public IHookableNameFilter
 	HOOK_DECL(void, __cdecl, V_PunchAxis, int axis, float punch)
 	HOOK_DECL(void, __cdecl, HUD_Shutdown)
 
+	// [Plugins] Added start: see the comment in ClientDLL.cpp.
+	static int __cdecl HUD_AddEntity_FromGame(int type, cl_entity_s* ent, char* modelname);
+	// [Plugins] Added end.
+
 public:
 	static ClientDLL& GetInstance()
 	{
