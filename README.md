@@ -46,7 +46,7 @@ Original files where code was only added:
 | --- | --- |
 | `.gitmodules` | The Luau submodule |
 | `BunnymodXT/hud_custom.cpp`, `BunnymodXT/hud_custom.hpp` | Tells plugins when the timer starts, stops and resets, and lets them draw text and read the player's info |
-| `BunnymodXT/modules/HwDLL.cpp`, `BunnymodXT/modules/HwDLL.hpp` | The plugin commands, turning plugins on at the start and unloading them at the end, telling them when a map loads, recording them in demos, and giving them the engine's variables |
+| `BunnymodXT/modules/HwDLL.cpp`, `BunnymodXT/modules/HwDLL.hpp` | The plugin commands, including the ones that hide the HUDs of plugins and turn their keybinds off, turning plugins on at the start and unloading them at the end, telling them when a map loads, recording them in demos, and giving them the engine's variables |
 | `BunnymodXT/modules/ServerDLL.cpp`, `BunnymodXT/modules/ServerDLL.hpp` | Tells plugins when the player is stuck |
 | `BunnymodXT/stdafx.hpp` | Lets native plugins use every hook that is made with the `HOOK_DECL` and `HOOK_DEF` macros |
 | `BunnymodXT/runtime_data.cpp` | Writes plugins to demos and reads them |

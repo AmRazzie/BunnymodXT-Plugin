@@ -126,6 +126,8 @@ namespace Plugins
 
 		static int BXT_CALL DrawText(bxt_plugin* plugin, int x, int y, const char* text, const float* color)
 		{
+			if (Self(plugin).hud_hidden)
+				return x + Engine(plugin).StringWidth(text);
 			if (!color)
 				return Engine(plugin).DrawString(x, y, text, nullptr);
 			const Color c{ color[0], color[1], color[2], 1 };
@@ -154,7 +156,8 @@ namespace Plugins
 
 		static void BXT_CALL DrawVertices(bxt_plugin* plugin, bxt_primitive primitive, const float* vertices, size_t count)
 		{
-			Engine(plugin).DrawVertices(static_cast<Primitive>(primitive), reinterpret_cast<const Vec3*>(vertices), count);
+			if (!Self(plugin).hud_hidden)
+				Engine(plugin).DrawVertices(static_cast<Primitive>(primitive), reinterpret_cast<const Vec3*>(vertices), count);
 		}
 
 		static void* BXT_CALL Interface(bxt_plugin* plugin, const char* name)
@@ -271,6 +274,22 @@ namespace Plugins
 			if (!Self(plugin).stopped)
 				Self(plugin).manager.DrawLabels();
 		}
+
+		static int BXT_CALL HudHidden(bxt_plugin* plugin)
+		{
+			return Self(plugin).hud_hidden;
+		}
+
+		static int BXT_CALL KeysOff(bxt_plugin* plugin)
+		{
+			return Self(plugin).manager.KeysOff();
+		}
+
+		static void BXT_CALL AlwaysGetKeys(bxt_plugin* plugin)
+		{
+			if (!Self(plugin).stopped)
+				Self(plugin).manager.AlwaysGetKeys(plugin);
+		}
 	};
 
 	static const bxt_api API = {
@@ -310,6 +329,9 @@ namespace Plugins
 		NativeApi::DemoWrite,
 		NativeApi::DemoRead,
 		NativeApi::DrawLabels,
+		NativeApi::HudHidden,
+		NativeApi::KeysOff,
+		NativeApi::AlwaysGetKeys,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)
@@ -320,6 +342,7 @@ namespace Plugins
 	bool NativePlugin::Stop()
 	{
 		stopped = true;
+		manager.ForgetKeys(Handle());
 		HookPoints::RemoveAll(Handle());
 		manager.Hooks().RemoveAll(Handle());
 		return library != nullptr;

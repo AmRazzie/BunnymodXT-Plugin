@@ -13,6 +13,7 @@
 
 #include "../../BunnymodXT/plugins/bxt_plugin.h"
 #include "../../BunnymodXT/plugins/engine.hpp"
+#include "../../BunnymodXT/plugins/keybinds.hpp"
 #include "../../BunnymodXT/plugins/manager.hpp"
 
 using namespace Plugins;
@@ -145,6 +146,13 @@ struct FakeEngine : IEngine
 		return true;
 	}
 	bool RegisterCommand(const std::string& name) override { return commands.insert(name).second; }
+
+	std::map<std::string, std::string> aliases;
+	const char* FindAlias(const std::string& name) override
+	{
+		const auto it = aliases.find(name);
+		return it != aliases.end() ? it->second.c_str() : nullptr;
+	}
 
 	int BuildNumber() override { return 6153; }
 	float time = 12.5f;
@@ -934,7 +942,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 8)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 9)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -1951,6 +1959,7 @@ class ClientDLL
 {
 	HOOK_DECL(int, __cdecl, Add, int a, int b)
 	HOOK_DECL(void, __cdecl, Count)
+	HOOK_DECL(int, __cdecl, HUD_Key_Event, int down, int key, const char* binding)
 
 public:
 	static ClientDLL& GetInstance()
@@ -1968,6 +1977,10 @@ HOOK_DEF_2(ClientDLL, int, __cdecl, Add, int, a, int, b)
 HOOK_DEF_0(ClientDLL, void, __cdecl, Count)
 {
 	++count;
+}
+HOOK_DEF_3(ClientDLL, int, __cdecl, HUD_Key_Event, int, down, int, key, const char*, binding)
+{
+	return 1;
 }
 
 static int (*next_a)(int, int);
@@ -2699,7 +2712,7 @@ static void TestHiding()
 	game.manager->PrintHidden();
 	CHECK(engine.Has("Hidden from plugins:\n - bxt_plugin_go\nHidden from Bunnymod XT:\n - +bxt_jump\n - bxt_hud_*\n"
 		"Hidden from the game:\n - fps_max\n - quit\n"));
-	const std::string saved = "\"hidden\":{\"plugins\":[\"bxt_plugin_go\"],\"bxt\":[\"+bxt_jump\",\"bxt_hud_*\"],\"game\":[\"fps_max\",\"quit\"]}}";
+	const std::string saved = "\"hidden\":{\"plugins\":[\"bxt_plugin_go\"],\"bxt\":[\"+bxt_jump\",\"bxt_hud_*\"],\"game\":[\"fps_max\",\"quit\"]},\"hidden_huds\":[],\"keys_off\":false}";
 	CHECK(settings().find("\"loaded\":[\"a\"]," + saved) != std::string::npos);
 
 	// The game frees the old text when a variable changes, and the console can still have the copy.
@@ -2758,6 +2771,8 @@ static void TestHiding()
 class HwDLL
 {
 	HOOK_DECL(void, __cdecl, Cbuf_Execute)
+	HOOK_DECL(void, __cdecl, Key_Event, int key, int down)
+	HOOK_DECL(void, __cdecl, Cbuf_AddText, const char* text)
 
 public:
 	static HwDLL& GetInstance()
@@ -2766,10 +2781,208 @@ public:
 		return instance;
 	}
 	std::function<void()> commands;
+	std::map<int, std::string> bound;
+	std::string queue;
 };
 HOOK_DEF_0(HwDLL, void, __cdecl, Cbuf_Execute)
 {
 	commands();
+}
+// In the same way as the engine does it.
+HOOK_DEF_2(HwDLL, void, __cdecl, Key_Event, int, key, int, down)
+{
+	const auto binding = bound[key];
+	if (!ClientDLL::HOOKED_HUD_Key_Event(down, key, binding.c_str()))
+		return;
+	if (!binding.empty() && binding[0] == '+')
+		HOOKED_Cbuf_AddText(((down ? binding : "-" + binding.substr(1)) + " " + std::to_string(key) + "\n").c_str());
+	else if (down && !binding.empty()) {
+		HOOKED_Cbuf_AddText(binding.c_str());
+		HOOKED_Cbuf_AddText("\n");
+	}
+}
+HOOK_DEF_1(HwDLL, void, __cdecl, Cbuf_AddText, const char*, text)
+{
+	queue += text;
+}
+
+// Hiding what the plugins draw, and turning their keybinds off.
+static void TestToggles()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& hw = HwDLL::GetInstance();
+	const auto said = [&](const std::string& text) {
+		const bool result = engine.console == text;
+		if (!result)
+			std::cout << "Printed: " << engine.console;
+		engine.console.clear();
+		return result;
+	};
+	const auto drawn = [&] {
+		game.Hud();
+		manager.DrawLabels();
+		game.World();
+		std::string names;
+		for (const auto& text : engine.texts)
+			names += text.text + " ";
+		return names + std::to_string(engine.drawn.size());
+	};
+	const auto settings = [&] {
+		std::string json;
+		ReadFile(game.folder / "settings.json", json);
+		return json;
+	};
+
+	const auto file = "plugin" + fs::path(TOGGLES_LIBRARY).extension().string();
+	fs::create_directories(game.folder / "Native");
+	fs::copy_file(TOGGLES_LIBRARY, game.folder / "Native" / file);
+	game.Write("script/main.lua", R"(
+		events = 0
+		bxt.on('hud', function(hud)
+			events += 1
+			assert(hud:text(10, 0, 'text') == 30)
+			hud:list(0, 0, { 'list' })
+		end)
+		bxt.on('world', function(world)
+			world:line(vector.create(0, 0, 0), vector.create(1, 1, 1))
+			world:box(vector.create(0, 0, 0), vector.create(1, 1, 1))
+			world:pyramid(vector.create(0, 0, 0), 1, 1)
+			world:lines({ vector.create(0, 0, 0), vector.create(1, 1, 1) })
+		end)
+		bxt.command('bxt_script_events', function() print(events) end)
+	)");
+	TurnOnAll(manager);
+	const std::string all = "hud text list labels world 5";
+	CHECK(drawn() == all);
+	engine.console.clear();
+
+	manager.SetHud("native", {});
+	CHECK(said("The HUD of Native is hidden.\n"));
+	CHECK(drawn() == "text list 5");
+	engine.texts.clear();
+	engine.drawn.clear();
+	manager.Dispatch(Event::FRAME);
+	CHECK(said("right 35, hidden 1\n") && engine.texts.empty() && engine.drawn.empty());
+	manager.PrintList();
+	CHECK(engine.Has(" - Native (HUD hidden)\n - script"));
+	manager.PrintInfo("native");
+	CHECK(engine.Has("  HUD: hidden\n"));
+
+	// The script still gets its events.
+	manager.SetHud("ALL", false);
+	engine.console.clear();
+	CHECK(drawn() == "0");
+	manager.OnCommand({ "bxt_script_events" });
+	CHECK(said("3\n"));
+	CHECK(manager.AnyLoaded() && manager.GetLoaded().size() == 2);
+	manager.PrintHiddenHuds();
+	CHECK(said("The HUDs of all plugins are hidden. Show them with bxt_plugins_hud all 1.\nHidden HUDs:\n - native\n"));
+	manager.SetHud("script", true);
+	CHECK(said("The HUD of script is shown again after bxt_plugins_hud all 1, which shows the HUDs of all plugins.\n"));
+
+	// Also after loading them again.
+	manager.Load("script");
+	CHECK(drawn() == "0");
+	engine.console.clear();
+	manager.SetHud("0", {});
+	manager.SetHud("all", {});
+	CHECK(engine.Has("The HUDs of all plugins are shown, except for the ones that you have hidden by name: native.\n"));
+	CHECK(drawn() == "text list 5");
+	CHECK(settings().find("\"hidden_huds\": [\n        \"native\"\n    ]") != std::string::npos);
+
+	engine.console.clear();
+	manager.SetHud("nope", {});
+	CHECK(engine.Has("There's no plugin nope"));
+	engine.console.clear();
+	manager.SetHud("Native", true);
+	CHECK(said("The HUD of Native is shown.\n"));
+	manager.PrintHiddenHuds();
+	CHECK(said("No HUDs are hidden.\n"));
+	const auto after = drawn();
+	CHECK(after == all || after == "text list hud labels world 5");
+
+	// Keybinds.
+	HookKeys(manager, engine);
+	hw.bound = { { 'a', "bxt_script_events" }, { 'b', "say \"a;bxt_script_events\"; bxt_toggles_x 1;echo b" }, { 'c', "+bxt_toggles" },
+		{ 'd', "+attack" }, { 'e', "\"BXT_script_events\" 1" }, { 'f', "both" }, { 'g', "loop" }, { 'h', "same" }, { 13, "bxt_script_events" } };
+	engine.aliases = { { "both", "echo 1; inner; echo 2\n" }, { "inner", "bxt_script_events\n" }, { "loop", "loop; echo\n" }, { "same", "echo;\n" } };
+	const auto press = [&](int key) {
+		hw.queue.clear();
+		HwDLL::HOOKED_Key_Event(key, 1);
+		HwDLL::HOOKED_Key_Event(key, 0);
+		return hw.queue;
+	};
+	engine.console.clear();
+	CHECK(press('a') == "bxt_script_events\n");
+	CHECK(said("key 97 1 0\ngame key 97 1\nkey 97 0 0\ngame key 97 0\n"));
+	CHECK(press('c') == "+bxt_toggles 99\n-bxt_toggles 99\n" && press('f') == "both\n");
+
+	engine.console.clear();
+	manager.SetKeys({});
+	CHECK(said("The keybinds of all plugins are off. Turn them on with bxt_plugins_keys 1.\n") && manager.KeysOff());
+	CHECK(press('a') == "\n");
+	CHECK(said("key 97 0 1\ngame key 97 0\n"));
+	CHECK(press('b') == "say \"a;bxt_script_events\";echo b\n");
+	CHECK(press('c') == "-bxt_toggles 99\n");
+	CHECK(press('d') == "+attack 100\n-attack 100\n");
+	CHECK(press('e') == "\n");
+	CHECK(press('f') == "echo 1; echo 2\n");
+	CHECK(press('g') == "loop\n" && press('h') == "same\n");
+
+	// The Enter key can run what was typed in the console, if the console is open.
+	static int console_open;
+	engine.functions.Con_IsVisible = [] { return console_open; };
+	engine.started = true;
+	console_open = 1;
+	CHECK(press(13) == "bxt_script_events\n" && press('a') == "\n");
+	console_open = 0;
+	CHECK(press(13) == "\n");
+	engine.started = false;
+	CHECK(press(13) == "bxt_script_events\n");
+
+	// Commands that don't come from a key.
+	hw.queue.clear();
+	HwDLL::HOOKED_Cbuf_AddText("bxt_script_events\n");
+	CHECK(hw.queue == "bxt_script_events\n");
+
+	// If the engine's function wasn't found, only the client library hears about the keys.
+	engine.commands_run.clear();
+	CHECK(ClientDLL::HOOKED_HUD_Key_Event(1, 'a', "bxt_script_events") == 0 && engine.commands_run.empty());
+	CHECK(ClientDLL::HOOKED_HUD_Key_Event(1, 'b', "bxt_script_events;echo") == 0 && engine.commands_run == std::vector<std::string>{ "echo" });
+	CHECK(ClientDLL::HOOKED_HUD_Key_Event(1, 'd', "+attack") == 1 && ClientDLL::HOOKED_HUD_Key_Event(1, 'x', nullptr) == 1);
+
+	// A plugin that takes care of it by itself.
+	manager.OnCommand({ "bxt_toggles_always" });
+	engine.console.clear();
+	CHECK(press('a') == "\n");
+	CHECK(said("key 97 1 1\ngame key 97 1\nkey 97 0 1\ngame key 97 0\n"));
+
+	// After restarting the game.
+	manager.SetHud("script", false);
+	manager.OnEngineUnload();
+	game.manager.reset();
+	engine.commands.clear();
+	game.manager = std::make_unique<Manager>(engine, game.folder);
+	HookKeys(*game.manager, engine);
+	engine.console.clear();
+	game.manager->Restore();
+	CHECK(engine.Has("The keybinds of all plugins are off.") && game.manager->KeysOff());
+	engine.texts.clear();
+	game.manager->Dispatch(Event::HUD);
+	CHECK(engine.texts.size() == 1);
+	engine.console.clear();
+	game.manager->SetKeys(true);
+	CHECK(said("The keybinds of all plugins are on.\n"));
+	CHECK(press('a') == "bxt_script_events\n");
+	CHECK(said("key 97 1 0\ngame key 97 1\nkey 97 0 0\ngame key 97 0\n"));
+	// A plugin that is unloaded doesn't own the command anymore, and the game says so.
+	game.manager->SetKeys(false);
+	game.manager->Unload("script");
+	CHECK(press('a') == "bxt_script_events\n");
+	HookPoints::SetFilter("engine:Key_Event", nullptr);
+	HookPoints::SetFilter("client:HUD_Key_Event", nullptr);
 }
 
 // A native plugin is unloaded and loaded by a command that runs inside of its own detour. This crashed when its library
@@ -2932,6 +3145,7 @@ int main()
 	TestReload();
 	TestHiding();
 	TestUnloadInside();
+	TestToggles();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

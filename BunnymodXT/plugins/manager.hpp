@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -52,6 +53,23 @@ namespace Plugins
 		// The name can also be "all".
 		void Unhide(const std::string& name);
 		void PrintHidden();
+
+		// Shows or hides everything that one plugin draws, or without a value changes it to the other one. The plugin keeps
+		// running. With the name "all", everything is hidden until "all" is shown again, and then the plugins that were
+		// hidden by their own name stay hidden. Remembered after restarting the game, like the keybinds below.
+		void SetHud(const std::string& name, std::optional<bool> show);
+		// Turns the keybinds of all plugins on or off.
+		void SetKeys(std::optional<bool> on);
+		// Reminds of what is off for all plugins. Prints nothing if everything is on.
+		void PrintToggles();
+		void PrintHiddenHuds();
+		bool KeysOff() const { return keys_off; }
+		// What's left of the commands of a key without the ones that belong to plugins.
+		std::string WithoutPlugins(const std::string& commands) const { return WithoutPlugins(commands, 0); }
+		// For the plugins that get all keys while the keybinds are off, by the owner of their detours.
+		void AlwaysGetKeys(const void* owner) { always_get_keys.insert(owner); }
+		void ForgetKeys(const void* owner) { always_get_keys.erase(owner); }
+		bool AlwaysGetsKeys(const void* owner) const { return always_get_keys.count(owner) != 0; }
 		bool AnyLoaded() const { return !entries.empty(); }
 
 		void Dispatch(Event event, const char* text = "");
@@ -200,6 +218,9 @@ namespace Plugins
 		// Finds out if hidden names are from plugins, from Bunnymod XT or from the game.
 		void GroupHidden();
 		bool WillLoad(const std::string& name) const;
+		std::string WithoutPlugins(const std::string& commands, int depth) const;
+		bool HudHidden(const std::string& name) const;
+		bool EnabledNextTime() const { return enabled || (!restored && enable_at_start); }
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
 		void SweepAndResolve();
@@ -228,6 +249,9 @@ namespace Plugins
 		const Plugin* printing = nullptr;
 		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
 		HiddenCommands hidden;
+		std::set<std::string> hidden_huds; // Lowercase names of plugins, and "all".
+		bool keys_off = false;
+		std::set<const void*> always_get_keys;
 		DemoData demo_data;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.

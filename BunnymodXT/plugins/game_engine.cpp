@@ -17,6 +17,7 @@
 #endif
 
 #include "game_engine.hpp"
+#include "keybinds.hpp"
 #include "manager.hpp"
 
 void* HwDLL::GetPluginVariable(const std::string& name) const
@@ -113,6 +114,7 @@ namespace Plugins
 			HookPoints::Add(manager, "client:HUD_Init", reinterpret_cast<void*>(&HUD_Init), reinterpret_cast<void**>(&next_HUD_Init));
 			HookPoints::Add(manager, "client:HUD_VidInit", reinterpret_cast<void*>(&HUD_VidInit), reinterpret_cast<void**>(&next_HUD_VidInit));
 			HookPoints::Add(manager, "engine:CL_Record_f", reinterpret_cast<void*>(&CL_Record_f), reinterpret_cast<void**>(&next_CL_Record_f));
+			HookKeys(*manager, *engine);
 		}
 		return *manager;
 	}
@@ -202,6 +204,16 @@ namespace Plugins
 		hw.RegisterCVar(*cvar);
 		cvars.emplace(Lower(name), cvar);
 		return reinterpret_cast<CVar*>(cvar);
+	}
+
+	const char* GameEngine::FindAlias(const std::string& name)
+	{
+		// The first one isn't a real alias, only the engine's pointer to the first one, which is where next would be.
+		const auto start = HwDLL::GetInstance().cmd_alias;
+		for (auto alias = start ? start->next : nullptr; alias; alias = alias->next)
+			if (alias->value && !std::strncmp(alias->name, name.c_str(), sizeof(alias->name)))
+				return alias->value;
+		return nullptr;
 	}
 
 	std::string GameEngine::CVarString(CVar* cvar)

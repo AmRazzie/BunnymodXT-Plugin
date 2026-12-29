@@ -17,12 +17,26 @@
 | `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. `bxt_plugins_reload all` is for the loaded ones. |
 | `bxt_plugins_list` | Shows the loaded plugins, and then the unloaded ones. |
 | `bxt_plugins_info <name>` | Shows the version, author, description and error of one plugin, or of `all`. |
+| `bxt_plugins_hud <name>` | Hides everything that one plugin draws, or shows it again. With `all` it's for all plugins. Add `0` to hide or `1` to show. |
+| `bxt_plugins_keys` | Turns the keybinds of all plugins off, or on again. Add `0` for off or `1` for on. |
 | `_bxt_plugins_hide <name>` | Hides a command or variable from the console's suggestions. Without a name it shows how to use it, and what's hidden. |
 | `_bxt_plugins_unhide <name>` | Shows it in the suggestions again. `all` brings back everything. |
 
 All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugins_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
 
 Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
+
+### Hiding HUDs and turning keybinds off
+
+`bxt_plugins_hud` hides texts, menus and pictures, and also what the plugin draws in the level. The plugin keeps running. `bxt_plugins_hud all 0` hides everything until `bxt_plugins_hud all 1`, and then the plugins that you have hidden by name stay hidden.
+
+`bxt_plugins_keys 0` stops the keys that plugins read themselves, and the commands and variables of plugins in your binds and in the aliases that they use. If a key also does something else, that still works. Everything still works when you type it in the console. A config file that a key runs with `exec` isn't checked.
+
+Both commands belong to Bunnymod XT, so they also work from a key while the keybinds are off, for example `bind F9 bxt_plugins_keys` and `bind F10 "bxt_plugins_hud all"`.
+
+A native plugin that draws or reads keys in its own way may need an update for this.
+
+### Hiding commands
 
 Hidden commands and variables still work when you type them, bind them or run them from a config. They can be from plugins, Bunnymod XT or the game. In the name `*` is any text, so `_bxt_plugins_hide bxt_hud_*` hides everything that starts with `bxt_hud_`. The names are in the `hidden` list in `settings.json`, grouped into `plugins`, `bxt` and `game`.
 
@@ -68,7 +82,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `6`:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `9`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
@@ -217,6 +231,12 @@ Since API 6 a native plugin can watch the others. After `measure(plugin, 1)`, `p
 Since API 7 a native plugin can save its own data in demos with `demo_write`, and read it back with `demo_read` in the event `BXT_EVENT_DEMO_DATA`. It works like in [scripts](#demos).
 
 Since API 8 there's the event `BXT_EVENT_LABELS`, and `draw_labels` sends it again, for plugins that show other views of the level.
+
+Since API 9 the player can hide everything that a plugin draws, and turn off the keybinds of all plugins:
+
+- The events for drawing don't come while the HUD is hidden, so do everything else in `BXT_EVENT_FRAME`. If the plugin draws in a detour, check `hud_hidden` there. Scripts don't have to do anything: they get their events, but nothing is drawn.
+- The detours of `engine:Key_Event` and `client:HUD_Key_Event` only hear about released keys while the keybinds are off. After `always_get_keys` they are always called, and have to check `keys_off` themselves.
+- Close an open menu in both cases, so that it doesn't keep the mouse or the keys.
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 

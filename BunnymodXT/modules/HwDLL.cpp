@@ -5865,6 +5865,42 @@ struct HwDLL::Cmd_BXT_Plugins_Unhide
 		Plugins::GetManager().Unhide(name);
 	}
 };
+
+struct HwDLL::Cmd_BXT_Plugins_HUD
+{
+	USAGE("Usage: bxt_plugins_hud <plugin name|all> [0|1]\n Hides (0) or shows (1) everything that a plugin draws, also in the level. The plugin keeps running.\n Without a number it changes between the two, so you can bind it to a key.\n This is remembered after restarting the game.\n");
+
+	static void handler()
+	{
+		HwDLL::GetInstance().ORIG_Con_Printf("%s", GET_USAGE());
+		Plugins::GetManager().PrintHiddenHuds();
+	}
+
+	static void handler(const char* name)
+	{
+		Plugins::GetManager().SetHud(name, {});
+	}
+
+	static void handler(const char* name, int show)
+	{
+		Plugins::GetManager().SetHud(name, show != 0);
+	}
+};
+
+struct HwDLL::Cmd_BXT_Plugins_Keys
+{
+	USAGE("Usage: bxt_plugins_keys [0|1]\n Turns the keybinds of all plugins off (0) or on (1). Without a number it changes between the two.\n This is remembered after restarting the game.\n");
+
+	static void handler()
+	{
+		Plugins::GetManager().SetKeys({});
+	}
+
+	static void handler(int on)
+	{
+		Plugins::GetManager().SetKeys(on != 0);
+	}
+};
 // [Plugins] Added end.
 
 void HwDLL::RegisterCVarsAndCommandsIfNeeded()
@@ -6110,6 +6146,8 @@ void HwDLL::RegisterCVarsAndCommandsIfNeeded()
 	wrapper::Add<Cmd_BXT_Plugins_Info, Handler<const char*>>("bxt_plugins_info");
 	wrapper::Add<Cmd_BXT_Plugins_Hide, Handler<>, Handler<const char*>>("_bxt_plugins_hide");
 	wrapper::Add<Cmd_BXT_Plugins_Unhide, Handler<>, Handler<const char*>>("_bxt_plugins_unhide");
+	wrapper::Add<Cmd_BXT_Plugins_HUD, Handler<>, Handler<const char*>, Handler<const char*, int>>("bxt_plugins_hud");
+	wrapper::Add<Cmd_BXT_Plugins_Keys, Handler<>, Handler<int>>("bxt_plugins_keys");
 	// [Plugins] Added end.
 }
 
