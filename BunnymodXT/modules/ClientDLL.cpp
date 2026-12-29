@@ -1660,6 +1660,7 @@ HOOK_DEF_2(ClientDLL, void, __cdecl, HUD_Redraw, float, time, int, intermission)
 	if (Plugins::AnyLoaded()) {
 		CustomHud::PrepareForPlugins();
 		Plugins::Dispatch(Plugins::Event::HUD);
+		Plugins::Dispatch(Plugins::Event::LABELS);
 	}
 	// [Plugins] Added end.
 }

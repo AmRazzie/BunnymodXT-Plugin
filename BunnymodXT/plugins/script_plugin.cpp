@@ -122,7 +122,9 @@ namespace Plugins
 
 		static void RequireEvent(lua_State* L, Event event, const char* name)
 		{
-			if (Self(L).current_event != event)
+			// Texts in the level are drawn like the rest of the HUD.
+			const auto current = Self(L).current_event == Event::LABELS ? Event::HUD : Self(L).current_event;
+			if (current != event)
 				luaL_error(L, "this can only be used in the \"%s\" event", name);
 		}
 
@@ -1354,6 +1356,7 @@ namespace Plugins
 		lua_getref(thread, function);
 		switch (event) {
 		case Event::HUD:
+		case Event::LABELS:
 			ScriptApi::PushHud(thread);
 			arguments = 1;
 			break;

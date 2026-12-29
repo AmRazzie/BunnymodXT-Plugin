@@ -26,6 +26,7 @@ namespace Plugins
 			{ "demo_play", Event::DEMO_PLAY },
 			{ "demo_stop", Event::DEMO_STOP },
 			{ "demo_data", Event::DEMO_DATA },
+			{ "labels", Event::LABELS },
 		};
 
 		auto it = events.find(name);

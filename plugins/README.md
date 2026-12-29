@@ -104,6 +104,7 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 | --- | --- |
 | `"hud"` | Drawing the HUD. Gets `hud`. |
 | `"world"` | Drawing the world. Gets `world`. |
+| `"labels"` | Drawing texts that belong to places in the level. Gets `hud`, like `"hud"`, and comes right after it. A plugin with cameras sends it again for each of its views, so only draw here, and use `bxt.to_screen`. Needs API 8. |
 | `"frame"` | Every frame, also in the menu. |
 | `"map"` | The server has loaded a map. Gets its name. The entities don't exist yet. |
 | `"timer"` | The BXT timer has changed. Gets `"start"`, `"stop"` or `"reset"`. |
@@ -117,7 +118,7 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 
 ### Drawing
 
-Colors are from 0 to 255. In the `"hud"` event:
+Colors are from 0 to 255. In the `"hud"` and `"labels"` events:
 
 | Function | |
 | --- | --- |
@@ -214,6 +215,8 @@ Since API 5 native plugins can work together:
 Since API 6 a native plugin can watch the others. After `measure(plugin, 1)`, `plugin_times` gives the time that each plugin has used in its events and commands. In a detour of the function that prints to the console, `printing_plugin` tells which plugin the text is from.
 
 Since API 7 a native plugin can save its own data in demos with `demo_write`, and read it back with `demo_read` in the event `BXT_EVENT_DEMO_DATA`. It works like in [scripts](#demos).
+
+Since API 8 there's the event `BXT_EVENT_LABELS`, and `draw_labels` sends it again, for plugins that show other views of the level.
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 
