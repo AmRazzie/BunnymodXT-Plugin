@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 6;
+	constexpr int API_VERSION = 7;
 
 	enum class Event
 	{
@@ -27,6 +27,10 @@ namespace Plugins
 		UNLOAD, // The plugin is about to be unloaded.
 		PLUGIN_LOAD,   // Another plugin has been loaded. The text is its name.
 		PLUGIN_UNLOAD, // Another plugin is about to be unloaded. The text is its name.
+		DEMO_RECORD, // Recording a demo has started, or goes on in another level.
+		DEMO_PLAY,   // A demo has started to play, or goes on in another level.
+		DEMO_STOP,   // Recording or playing has ended.
+		DEMO_DATA,   // The playing demo has data from this plugin, see Manager::DemoBlock().
 		COUNT
 	};
 

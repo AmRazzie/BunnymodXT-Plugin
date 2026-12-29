@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "demo_data.hpp"
 #include "hidden_commands.hpp"
 #include "hook_points.hpp"
 #include "plugin.hpp"
@@ -57,6 +58,12 @@ namespace Plugins
 		// The first argument is the command name.
 		void OnCommand(const std::vector<std::string>& args);
 
+		// The game has started its client library, maybe after loading it again.
+		void OnClientInit() { demo_data.OnClientInit(); }
+		// A demo has started, or the one that is recorded or played goes on in another level. The plugins are told about it
+		// at the next frame, or before the first data from the demo.
+		void OnDemoStart();
+
 		// Forgets the commands, for when the engine with everything registered in it goes away.
 		void OnEngineUnload();
 
@@ -72,6 +79,12 @@ namespace Plugins
 		bool Offer(const Plugin& plugin, const std::string& name, int version, const void* functions);
 		// Returns null if nothing with this name is offered, or its version is older.
 		const void* Request(const std::string& name, int min_version) const;
+
+		// Saves data in the demo that is being recorded. Returns false if there's none, or if the plugin hasn't got the
+		// event for it yet. The size is at most DemoData::MAX_SIZE.
+		bool WriteDemo(const Plugin& plugin, const void* data, size_t size);
+		// The data for Event::DEMO_DATA, and null at other times.
+		const std::string* DemoBlock() const { return demo_block; }
 
 		// Prints a text that comes from the plugin itself.
 		void PrintFrom(const Plugin& plugin, const std::string& text);
@@ -115,6 +128,8 @@ namespace Plugins
 			std::map<std::string, std::string> saved; // Changed values from the plugin's settings file, by name.
 			bool save_failed = false;
 			Times times;
+			Event demo = Event::DEMO_STOP; // What the plugin was last told about demos.
+			bool demo_start = false; // It has to be told again.
 		};
 		// While this exists, the time goes to the plugin, except for what is measured inside of this for another one.
 		class Timer
@@ -162,6 +177,11 @@ namespace Plugins
 		// Tells the other plugins that this one was loaded or is about to be unloaded. Plugins that fail because of it
 		// stay in the list until the next Sweep().
 		void TellOthers(const Entry& entry, Event event);
+		// Only for one plugin. If it fails, it stays in the list until the next Sweep().
+		void Tell(Entry& entry, Event event, const char* text = "");
+		// Tells the plugins what has happened with demos.
+		void UpdateDemo();
+		void OnDemoData(const std::string& plugin, const std::string& data);
 		void Fail(Entry& entry, const std::string& error);
 		bool Claim(Plugin& plugin, const std::string& name, std::string& error);
 		// Loads the plugins that were waiting for a plugin which isn't loaded anymore, and asks about the rest.
@@ -181,6 +201,7 @@ namespace Plugins
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
 		void SweepAndResolve();
+		void SweepAndResolveFailed(); // Does nothing if no plugin has failed.
 		Entry* Find(const std::string& name);
 		void UnloadAll();
 		void Print(const std::string& text);
@@ -205,6 +226,8 @@ namespace Plugins
 		const Plugin* printing = nullptr;
 		FunctionHooks hooks; // Plugins remove their hooks when they are stopped or destroyed, so this is before them.
 		HiddenCommands hidden;
+		DemoData demo_data;
+		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
 		// Unloaded native plugins, which stay in memory for a moment. A plugin can have a detour around the function that

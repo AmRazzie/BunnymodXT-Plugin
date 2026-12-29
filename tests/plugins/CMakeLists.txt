@@ -18,8 +18,13 @@ target_include_directories (plugin-tests-unload PRIVATE "${CMAKE_SOURCE_DIR}/Bun
 add_library (plugin-tests-watch MODULE EXCLUDE_FROM_ALL watch.cpp)
 target_include_directories (plugin-tests-watch PRIVATE "${CMAKE_SOURCE_DIR}/BunnymodXT/plugins")
 
+# Saves data in demos.
+add_library (plugin-tests-demo MODULE EXCLUDE_FROM_ALL demo.cpp)
+target_include_directories (plugin-tests-demo PRIVATE "${CMAKE_SOURCE_DIR}/BunnymodXT/plugins")
+
 add_executable (plugin-tests EXCLUDE_FROM_ALL
 	main.cpp
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/demo_data.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/hidden_commands.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/hook_points.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/manager.cpp"
@@ -32,14 +37,15 @@ target_compile_definitions (plugin-tests PRIVATE
 	OFFER_LIBRARY="$<TARGET_FILE:plugin-tests-offer>"
 	REQUEST_LIBRARY="$<TARGET_FILE:plugin-tests-request>"
 	UNLOAD_LIBRARY="$<TARGET_FILE:plugin-tests-unload>"
-	WATCH_LIBRARY="$<TARGET_FILE:plugin-tests-watch>")
-set_target_properties (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload plugin-tests-watch PROPERTIES
+	WATCH_LIBRARY="$<TARGET_FILE:plugin-tests-watch>"
+	DEMO_LIBRARY="$<TARGET_FILE:plugin-tests-demo>")
+set_target_properties (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload plugin-tests-watch plugin-tests-demo PROPERTIES
 	CXX_STANDARD 17
 	CXX_STANDARD_REQUIRED ON)
 target_link_libraries (plugin-tests hltas-cpp hlstrafe Luau.Compiler Luau.VM)
 if (NOT MSVC)
 	target_link_libraries (plugin-tests dl)
 endif ()
-add_dependencies (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload plugin-tests-watch)
+add_dependencies (plugin-tests plugin-tests-library plugin-tests-offer plugin-tests-request plugin-tests-unload plugin-tests-watch plugin-tests-demo)
 add_test (NAME plugins COMMAND plugin-tests)
 # [Plugins] Added end.

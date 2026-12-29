@@ -51,6 +51,30 @@ namespace Plugins
 		GameEngine* engine = nullptr;
 		Manager* manager = nullptr;
 
+		// These run Bunnymod XT's code and the detours of other plugins too, like the detours of native plugins do.
+		void (__cdecl* next_HUD_Init)();
+		void (__cdecl* next_HUD_VidInit)();
+		void (__cdecl* next_CL_Record_f)();
+
+		void __cdecl HUD_Init()
+		{
+			manager->OnClientInit();
+			next_HUD_Init();
+		}
+
+		// Called in every level, also when a demo gets to it.
+		void __cdecl HUD_VidInit()
+		{
+			manager->OnDemoStart();
+			next_HUD_VidInit();
+		}
+
+		// A new recording can start in the same frame where the old one has ended.
+		void __cdecl CL_Record_f()
+		{
+			next_CL_Record_f();
+			manager->OnDemoStart();
+		}
 
 		Vec3 ToVec3(const float v[3])
 		{
@@ -86,6 +110,9 @@ namespace Plugins
 			manager->on_change = [](const Manager::Loaded& plugin, bool loaded) {
 				RuntimeData::Add(RuntimeData::PluginStatus{ plugin.name, plugin.version, plugin.hash, loaded });
 			};
+			HookPoints::Add(manager, "client:HUD_Init", reinterpret_cast<void*>(&HUD_Init), reinterpret_cast<void**>(&next_HUD_Init));
+			HookPoints::Add(manager, "client:HUD_VidInit", reinterpret_cast<void*>(&HUD_VidInit), reinterpret_cast<void**>(&next_HUD_VidInit));
+			HookPoints::Add(manager, "engine:CL_Record_f", reinterpret_cast<void*>(&CL_Record_f), reinterpret_cast<void**>(&next_CL_Record_f));
 		}
 		return *manager;
 	}
@@ -267,6 +294,25 @@ namespace Plugins
 		const auto& cl = ClientDLL::GetInstance();
 		origin = ToVec3(cl.last_vieworg);
 		angles = ToVec3(cl.last_viewangles);
+	}
+
+	bool GameEngine::RecordingDemo()
+	{
+		return HwDLL::GetInstance().IsRecordingDemo();
+	}
+
+	bool GameEngine::PlayingDemo()
+	{
+		return HwDLL::GetInstance().IsPlayingbackDemo();
+	}
+
+	void GameEngine::WriteDemo(const void* data, size_t size)
+	{
+		const auto functions = ClientDLL::GetInstance().pEngfuncs;
+		if (!functions || !functions->pDemoAPI || !functions->pDemoAPI->WriteBuffer)
+			return;
+		// The engine doesn't change it, but its function doesn't promise that.
+		functions->pDemoAPI->WriteBuffer(static_cast<int>(size), static_cast<unsigned char*>(const_cast<void*>(data)));
 	}
 
 	bool GameEngine::ServerActive()

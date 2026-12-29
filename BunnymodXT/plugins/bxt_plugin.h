@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 6
+#define BXT_PLUGIN_API_VERSION 7
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -54,6 +54,11 @@ typedef enum bxt_event
 	/* The events below were added in version 5, and older versions never send them. */
 	BXT_EVENT_PLUGIN_LOAD,   /* Another plugin has been loaded. The text is its name. */
 	BXT_EVENT_PLUGIN_UNLOAD, /* Another plugin is about to be unloaded. The text is its name. See request(). */
+	/* The events below were added in version 7. See demo_write(). */
+	BXT_EVENT_DEMO_RECORD, /* Recording a demo has started, or goes on in another level. */
+	BXT_EVENT_DEMO_PLAY,   /* A demo has started to play, or goes on in another level. */
+	BXT_EVENT_DEMO_STOP,   /* Recording or playing has ended. */
+	BXT_EVENT_DEMO_DATA,   /* The playing demo has data from this plugin. See demo_read(). */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -252,6 +257,25 @@ typedef struct bxt_api
 	 * printing. Returns NULL if the text isn't from a plugin.
 	 */
 	const char* (BXT_CALL *printing_plugin)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 7. */
+
+	/*
+	 * Saves any data of up to 1 MB in the demo that is being recorded. When the demo is played, the plugin gets it back
+	 * at the same moment, with BXT_EVENT_DEMO_DATA. The game and other plugins ignore it, so the demo also plays without
+	 * the plugin. The data belongs to the name of the plugin's folder.
+	 *
+	 * Start your data with a number for its version, so that newer versions of the plugin can still read old demos.
+	 *
+	 * At BXT_EVENT_DEMO_RECORD, save everything that is needed from there on. A demo that is played can start again at
+	 * any time, so at BXT_EVENT_DEMO_PLAY, forget everything from before. Plugins that are loaded in the middle of a demo
+	 * get these events too.
+	 *
+	 * Returns 0 if no demo is being recorded, if BXT_EVENT_DEMO_RECORD hasn't come yet, or if the data is too big.
+	 */
+	int (BXT_CALL *demo_write)(bxt_plugin* plugin, const void* data, size_t size);
+	/* The data for BXT_EVENT_DEMO_DATA, only valid during the event. Returns NULL at other times. */
+	const void* (BXT_CALL *demo_read)(bxt_plugin* plugin, size_t* size);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

@@ -44,6 +44,10 @@ namespace Plugins
 		PlayerInfo Player() override;
 		void View(Vec3& origin, Vec3& angles) override;
 
+		bool RecordingDemo() override;
+		bool PlayingDemo() override;
+		void WriteDemo(const void* data, size_t size) override;
+
 		bool ServerActive() override;
 		int PlayerEntity() override;
 		bool EntityValid(int index) override;
