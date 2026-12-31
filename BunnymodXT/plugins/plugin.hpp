@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 7;
+	constexpr int API_VERSION = 8;
 
 	enum class Event
 	{
@@ -31,6 +31,7 @@ namespace Plugins
 		DEMO_PLAY,   // A demo has started to play, or goes on in another level.
 		DEMO_STOP,   // Recording or playing has ended.
 		DEMO_DATA,   // The playing demo has data from this plugin, see Manager::DemoBlock().
+		LABELS,      // Drawing texts that belong to places in the level, after HUD and for every other view.
 		COUNT
 	};
 

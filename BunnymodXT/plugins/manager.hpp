@@ -55,6 +55,8 @@ namespace Plugins
 		bool AnyLoaded() const { return !entries.empty(); }
 
 		void Dispatch(Event event, const char* text = "");
+		// Sends LABELS, unless an event is running.
+		void DrawLabels();
 		// The first argument is the command name.
 		void OnCommand(const std::vector<std::string>& args);
 

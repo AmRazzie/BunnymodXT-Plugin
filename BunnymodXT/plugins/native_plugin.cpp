@@ -26,6 +26,7 @@ namespace Plugins
 	static_assert(static_cast<int>(Event::DEMO_PLAY) == BXT_EVENT_DEMO_PLAY);
 	static_assert(static_cast<int>(Event::DEMO_STOP) == BXT_EVENT_DEMO_STOP);
 	static_assert(static_cast<int>(Event::DEMO_DATA) == BXT_EVENT_DEMO_DATA);
+	static_assert(static_cast<int>(Event::LABELS) == BXT_EVENT_LABELS);
 	static_assert(static_cast<int>(Event::COUNT) == BXT_EVENT_COUNT);
 	static_assert(static_cast<int>(RenderMode::NORMAL) == BXT_RENDER_NORMAL);
 	static_assert(static_cast<int>(RenderMode::COLOR) == BXT_RENDER_COLOR);
@@ -264,6 +265,12 @@ namespace Plugins
 				*size = block ? block->size() : 0;
 			return block ? block->data() : nullptr;
 		}
+
+		static void BXT_CALL DrawLabels(bxt_plugin* plugin)
+		{
+			if (!Self(plugin).stopped)
+				Self(plugin).manager.DrawLabels();
+		}
 	};
 
 	static const bxt_api API = {
@@ -302,6 +309,7 @@ namespace Plugins
 		NativeApi::PrintingPlugin,
 		NativeApi::DemoWrite,
 		NativeApi::DemoRead,
+		NativeApi::DrawLabels,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

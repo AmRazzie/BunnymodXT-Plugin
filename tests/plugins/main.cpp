@@ -934,7 +934,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 7)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 8)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -1058,6 +1058,28 @@ static void TestApi()
 	game.Run("print(pcall(bxt.cvar, 'bxt_test_taken')) print(pcall(bxt.command, 'bxt_test_busy', print))");
 	CHECK(engine.Has("couldn't add the variable bxt_test_taken"));
 	CHECK(engine.Has("couldn't add the command bxt_test_busy"));
+}
+
+static void TestLabels()
+{
+	Game game;
+	game.Write("a/main.lua",
+		"local frames = 0\n"
+		"bxt.on('labels', function(hud)\n"
+		"	local x, y = bxt.to_screen(vector.create(1, 2, 3))\n"
+		"	hud:text(x or 0, y or 0, 'label ' .. frames)\n"
+		"end)\n"
+		"bxt.on('hud', function(hud) frames += 1 hud:text(0, 0, 'fixed') end)");
+	TurnOnAll(*game.manager);
+	auto& engine = game.engine;
+
+	game.Hud();
+	CHECK(engine.texts.size() == 1);
+	// A camera draws them once more for every view.
+	engine.texts.clear();
+	game.manager->DrawLabels();
+	game.manager->DrawLabels();
+	CHECK(engine.texts.size() == 2);
 }
 
 static void TestMemory()
@@ -2890,6 +2912,7 @@ int main()
 	TestConflicts();
 	TestSandbox();
 	TestApi();
+	TestLabels();
 	TestMemory();
 	TestFiles();
 	TestSpeedMeter();

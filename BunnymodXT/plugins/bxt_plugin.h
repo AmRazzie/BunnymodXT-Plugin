@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 7
+#define BXT_PLUGIN_API_VERSION 8
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -59,6 +59,8 @@ typedef enum bxt_event
 	BXT_EVENT_DEMO_PLAY,   /* A demo has started to play, or goes on in another level. */
 	BXT_EVENT_DEMO_STOP,   /* Recording or playing has ended. */
 	BXT_EVENT_DEMO_DATA,   /* The playing demo has data from this plugin. See demo_read(). */
+	/* The event below was added in version 8. See draw_labels(). */
+	BXT_EVENT_LABELS,      /* Drawing texts that belong to places in the level, right after BXT_EVENT_HUD. */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -276,6 +278,15 @@ typedef struct bxt_api
 	int (BXT_CALL *demo_write)(bxt_plugin* plugin, const void* data, size_t size);
 	/* The data for BXT_EVENT_DEMO_DATA, only valid during the event. Returns NULL at other times. */
 	const void* (BXT_CALL *demo_read)(bxt_plugin* plugin, size_t* size);
+
+	/* The function below was added in version 8. */
+
+	/*
+	 * Sends BXT_EVENT_LABELS to all plugins again. For a plugin that shows another view of the level, such as a camera:
+	 * it changes where world_to_screen() puts points, and calls this once for each view. Only call it while the HUD is
+	 * drawn, and not from an event.
+	 */
+	void (BXT_CALL *draw_labels)(bxt_plugin* plugin);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

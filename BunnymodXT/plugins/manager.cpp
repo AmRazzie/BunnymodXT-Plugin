@@ -888,6 +888,13 @@ namespace Plugins
 			SweepAndResolve();
 	}
 
+	void Manager::DrawLabels()
+	{
+		// A plugin that calls this from an event would get it again and again.
+		if (depth == 0)
+			Dispatch(Event::LABELS);
+	}
+
 	void Manager::Dispatch(Event event, const char* text)
 	{
 		if (event == Event::FRAME) {
@@ -920,7 +927,7 @@ namespace Plugins
 			}
 
 			auto& times = entry->times;
-			auto& seconds = event == Event::HUD ? times.hud : event == Event::WORLD ? times.world
+			auto& seconds = event == Event::HUD || event == Event::LABELS ? times.hud : event == Event::WORLD ? times.world
 				: event == Event::FRAME ? times.frame : times.other_events;
 			std::string error;
 			const Timer timer(*this, seconds);
