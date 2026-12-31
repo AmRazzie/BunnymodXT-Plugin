@@ -22,6 +22,10 @@ namespace Plugins
 	static_assert(static_cast<int>(Event::UNLOAD) == BXT_EVENT_UNLOAD);
 	static_assert(static_cast<int>(Event::PLUGIN_LOAD) == BXT_EVENT_PLUGIN_LOAD);
 	static_assert(static_cast<int>(Event::PLUGIN_UNLOAD) == BXT_EVENT_PLUGIN_UNLOAD);
+	static_assert(static_cast<int>(Event::DEMO_RECORD) == BXT_EVENT_DEMO_RECORD);
+	static_assert(static_cast<int>(Event::DEMO_PLAY) == BXT_EVENT_DEMO_PLAY);
+	static_assert(static_cast<int>(Event::DEMO_STOP) == BXT_EVENT_DEMO_STOP);
+	static_assert(static_cast<int>(Event::DEMO_DATA) == BXT_EVENT_DEMO_DATA);
 	static_assert(static_cast<int>(Event::COUNT) == BXT_EVENT_COUNT);
 	static_assert(static_cast<int>(RenderMode::NORMAL) == BXT_RENDER_NORMAL);
 	static_assert(static_cast<int>(RenderMode::COLOR) == BXT_RENDER_COLOR);
@@ -247,6 +251,19 @@ namespace Plugins
 			const auto printing = Self(plugin).manager.Printing();
 			return printing ? printing->info.name.c_str() : nullptr;
 		}
+
+		static int BXT_CALL DemoWrite(bxt_plugin* plugin, const void* data, size_t size)
+		{
+			return !Self(plugin).stopped && (data || size == 0) && Self(plugin).manager.WriteDemo(Self(plugin), data, size);
+		}
+
+		static const void* BXT_CALL DemoRead(bxt_plugin* plugin, size_t* size)
+		{
+			const auto block = Self(plugin).manager.DemoBlock();
+			if (size)
+				*size = block ? block->size() : 0;
+			return block ? block->data() : nullptr;
+		}
 	};
 
 	static const bxt_api API = {
@@ -283,6 +300,8 @@ namespace Plugins
 		NativeApi::Measure,
 		NativeApi::PluginTimes,
 		NativeApi::PrintingPlugin,
+		NativeApi::DemoWrite,
+		NativeApi::DemoRead,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

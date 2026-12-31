@@ -950,6 +950,34 @@ namespace Plugins
 			return 0;
 		}
 
+		// Demos.
+
+		static int DemoRecording(lua_State* L)
+		{
+			lua_pushboolean(L, Engine(L).RecordingDemo());
+			return 1;
+		}
+
+		static int DemoPlaying(lua_State* L)
+		{
+			lua_pushboolean(L, Engine(L).PlayingDemo());
+			return 1;
+		}
+
+		// bxt.demo.write(data), with a buffer or a string. Returns whether it's in the demo.
+		static int DemoWrite(lua_State* L)
+		{
+			auto& self = Self(L);
+			size_t size;
+			const void* data = lua_tobuffer(L, 1, &size);
+			if (!data)
+				data = luaL_checklstring(L, 1, &size);
+			if (size > DemoData::MAX_SIZE)
+				luaL_argerror(L, 1, "the data is too big");
+			lua_pushboolean(L, self.manager.WriteDemo(self, data, size));
+			return 1;
+		}
+
 		// Memory.
 
 		static int MemoryRead(lua_State* L)
@@ -1096,6 +1124,12 @@ namespace Plugins
 				{ "world_graph", MemoryWorldGraph },
 				{ nullptr, nullptr },
 			};
+			static const luaL_Reg demo[] = {
+				{ "recording", DemoRecording },
+				{ "playing", DemoPlaying },
+				{ "write", DemoWrite },
+				{ nullptr, nullptr },
+			};
 			static const luaL_Reg bxt[] = {
 				{ "print", Print },
 				{ "run", Run },
@@ -1139,6 +1173,10 @@ namespace Plugins
 			luaL_register(L, nullptr, memory);
 			lua_setreadonly(L, -1, true);
 			lua_setfield(L, -2, "memory");
+			lua_createtable(L, 0, 3);
+			luaL_register(L, nullptr, demo);
+			lua_setreadonly(L, -1, true);
+			lua_setfield(L, -2, "demo");
 			lua_setglobal(L, "bxt");
 
 			lua_pushcfunction(L, Print, "print");
@@ -1329,6 +1367,12 @@ namespace Plugins
 		case Event::PLUGIN_UNLOAD:
 			lua_pushstring(thread, text);
 			arguments = 1;
+			break;
+		case Event::DEMO_DATA:
+			if (const auto block = manager.DemoBlock()) {
+				std::memcpy(lua_newbuffer(thread, block->size()), block->data(), block->size());
+				arguments = 1;
+			}
 			break;
 		default:
 			break;

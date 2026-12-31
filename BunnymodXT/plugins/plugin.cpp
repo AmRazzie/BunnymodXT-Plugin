@@ -22,6 +22,10 @@ namespace Plugins
 			{ "unload", Event::UNLOAD },
 			{ "plugin_load", Event::PLUGIN_LOAD },
 			{ "plugin_unload", Event::PLUGIN_UNLOAD },
+			{ "demo_record", Event::DEMO_RECORD },
+			{ "demo_play", Event::DEMO_PLAY },
+			{ "demo_stop", Event::DEMO_STOP },
+			{ "demo_data", Event::DEMO_DATA },
 		};
 
 		auto it = events.find(name);

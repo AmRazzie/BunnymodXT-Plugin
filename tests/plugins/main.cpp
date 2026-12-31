@@ -154,6 +154,21 @@ struct FakeEngine : IEngine
 	PlayerInfo Player() override { return player; }
 	void View(Vec3& origin, Vec3& angles) override { origin = { 1, 2, 3 }; angles = view_angles; }
 
+	bool recording = false, playing = false;
+	std::vector<std::string> demo; // Blocks for the client library.
+	static inline std::vector<std::string> client_blocks; // The ones that the client library got.
+	static void __cdecl ClientReadBuffer(int size, unsigned char* buffer)
+	{
+		client_blocks.emplace_back(reinterpret_cast<const char*>(buffer), size);
+	}
+	bool RecordingDemo() override { return recording; }
+	bool PlayingDemo() override { return playing; }
+	void WriteDemo(const void* data, size_t size) override { demo.emplace_back(static_cast<const char*>(data), size); }
+	void ReadBlock(std::string block)
+	{
+		reinterpret_cast<void (__cdecl*)(int, unsigned char*)>(read_buffer.code)(static_cast<int>(block.size()), reinterpret_cast<unsigned char*>(&block[0]));
+	}
+
 	bool ServerActive() override { return active; }
 	int PlayerEntity() override { return 1; }
 	bool EntityValid(int i) override { return i >= 0 && i < static_cast<int>(entities.size()) && entities[i].valid; }
@@ -225,7 +240,7 @@ struct FakeEngine : IEngine
 
 	bool ReadMemory(uintptr_t address, void* out, size_t size) override
 	{
-		for (const auto fake : { &function, &first_command, &first_variable })
+		for (const auto fake : { &function, &first_command, &first_variable, &read_buffer })
 			if (address == reinterpret_cast<uintptr_t>(fake) && size <= 16) {
 				// Hooking changes the start of a real function.
 				void* const start[16 / sizeof(void*)] = { fake->code };
@@ -243,7 +258,10 @@ struct FakeEngine : IEngine
 		size = memory_size;
 		return name == "server";
 	}
-	uintptr_t Symbol(const std::string&, const std::string&) override { return 0; }
+	uintptr_t Symbol(const std::string& module, const std::string& name) override
+	{
+		return module == "client" && name == "Demo_ReadBuffer" ? reinterpret_cast<uintptr_t>(&read_buffer) : 0;
+	}
 	uintptr_t WorldGraph() override { return world_graph; }
 	void* Interface(const char* name) override
 	{
@@ -281,6 +299,8 @@ struct FakeEngine : IEngine
 	Jump first_command_memory, first_variable_memory;
 	FakeFunction& first_command = *static_cast<FakeFunction*>(first_command_memory.Address());
 	FakeFunction& first_variable = *static_cast<FakeFunction*>(first_variable_memory.Address());
+	Jump read_buffer_memory;
+	FakeFunction& read_buffer = *static_cast<FakeFunction*>(read_buffer_memory.Address());
 	cl_enginefunc_t functions{};
 	bool started = false;
 	std::map<FakeFunction*, void*> hooks; // With their original code.
@@ -290,6 +310,7 @@ struct FakeEngine : IEngine
 	FakeEngine()
 	{
 		function.Reload();
+		read_buffer.code = reinterpret_cast<void*>(&ClientReadBuffer);
 		CHECK(function_memory.Target() == &function.code);
 	}
 
@@ -913,7 +934,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 6)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 7)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -2192,6 +2213,164 @@ static void TestNative()
 	CHECK(!game.manager->AnyLoaded());
 }
 
+// Plugins saving their data in demos.
+static void TestDemos()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	const auto frame = [&] { manager.Dispatch(Event::FRAME); };
+	const auto said = [&](const std::string& text) {
+		const bool has = engine.console == text;
+		if (!has)
+			std::cout << "The console has: " << engine.console << "\n";
+		engine.console.clear();
+		return has;
+	};
+	FakeEngine::client_blocks.clear();
+	engine.started = true;
+
+	game.Write("test/main.lua", R"(
+		for _, name in { "demo_record", "demo_play", "demo_stop" } do
+			bxt.on(name, function() print(name, bxt.demo.recording(), bxt.demo.playing()) end)
+		end
+		bxt.on("demo_record", function() bxt.demo.write("start") end)
+		bxt.on("demo_data", function(data)
+			local text = buffer.tostring(data)
+			print("data", if #text > 20 then #text else text, string.byte(text, #text))
+		end)
+		bxt.command("t_write", function(text) print(bxt.demo.write(text)) end)
+		bxt.command("t_big", function(size) print(bxt.demo.write(buffer.create(tonumber(size)))) end)
+		bxt.command("t_wrong", function() bxt.demo.write(nil) end)
+	)");
+	game.Write("other/main.lua", "bxt.on('demo_data', function() print('wrong plugin') end)");
+	TurnOnAll(manager);
+	engine.console.clear();
+	frame();
+	CHECK(said(""));
+	manager.OnCommand({ "t_write", "x" });
+	CHECK(said("false\n"));
+
+	// Nothing goes into the demo before the plugin knows about it.
+	engine.recording = true;
+	manager.OnCommand({ "t_write", "x" });
+	CHECK(said("false\n") && engine.demo.empty());
+	frame();
+	frame();
+	CHECK(said("demo_record true false\n"));
+	manager.OnCommand({ "t_write", "x" });
+	manager.OnCommand({ "t_write", "" });
+	CHECK(engine.demo.size() == 3);
+	CHECK(engine.demo[1] == std::string("BXPD\1\3\4testx"));
+	manager.OnCommand({ "t_big", "100000" });
+	manager.OnCommand({ "t_big", "1048576" });
+	CHECK(engine.demo.size() == 3 + 7 + 65);
+	for (const auto& block : engine.demo)
+		CHECK(block.size() <= 16 * 1024);
+	CHECK(said("true\ntrue\ntrue\ntrue\n"));
+
+	// The next level, or a new recording in the same frame.
+	const auto first_demo = std::exchange(engine.demo, {});
+	manager.OnDemoStart();
+	manager.OnCommand({ "t_write", "x" });
+	CHECK(engine.demo.empty());
+	frame();
+	CHECK(engine.demo.size() == 1);
+	CHECK(said("false\ndemo_record true false\n"));
+	engine.recording = false;
+	frame();
+	CHECK(said("demo_stop false false\n"));
+
+	// The first data can come before the first frame.
+	engine.playing = true;
+	for (const auto& block : first_demo)
+		engine.ReadBlock(block);
+	CHECK(said("demo_play false true\ndata start 116\ndata x 120\ndata \ndata 100000 0\ndata 1048576 0\n"));
+	CHECK(FakeEngine::client_blocks.empty());
+
+	// The demo starts again in the middle of some data.
+	engine.ReadBlock(first_demo[3]);
+	manager.OnDemoStart();
+	engine.ReadBlock(first_demo[4]);
+	engine.ReadBlock(first_demo[9]);
+	CHECK(said(""));
+	engine.ReadBlock(first_demo[1]);
+	frame();
+	CHECK(said("demo_play false true\ndata x 120\n"));
+
+	// What isn't from a plugin goes to the game, and the rest is ignored if nobody wants it.
+	engine.ReadBlock(std::string("BXCS\1\3\4testx", 12));
+	engine.ReadBlock("ab");
+	CHECK(FakeEngine::client_blocks.size() == 2);
+	engine.ReadBlock("BXPD\1\3\5abcdex");
+	engine.ReadBlock("BXPD\2\3\4testx");
+	engine.ReadBlock("BXPD\1\3\x7Ftest");
+	engine.ReadBlock("BXPD\1\2\4testx");
+	CHECK(FakeEngine::client_blocks.size() == 2);
+	CHECK(said(""));
+
+	// A plugin that is loaded in the middle of a demo.
+	manager.Load("test");
+	engine.console.clear();
+	frame();
+	CHECK(said("demo_play false true\n"));
+	manager.OnClientInit();
+	engine.read_buffer.code = reinterpret_cast<void*>(&FakeEngine::ClientReadBuffer);
+	frame();
+	engine.ReadBlock(first_demo[1]);
+	CHECK(said("data x 120\n"));
+	engine.playing = false;
+	frame();
+	CHECK(said("demo_stop false false\n"));
+
+	engine.recording = true;
+	frame();
+	engine.console.clear();
+	manager.OnCommand({ "t_big", "1048577" });
+	CHECK(engine.Has("the data is too big"));
+	manager.Load("test");
+	manager.OnCommand({ "t_wrong" });
+	CHECK(engine.Has("test was turned off because of an error"));
+	manager.Unload("test");
+	manager.SetEnabled(false);
+	engine.recording = false;
+
+	#ifdef _WIN32
+	const std::string name = "native/plugin.dll";
+	#else
+	const std::string name = "native/plugin.so";
+	#endif
+	fs::create_directories(game.folder / "native");
+	fs::copy_file(DEMO_LIBRARY, game.folder / name);
+	manager.SetEnabled(true);
+	manager.Load("native");
+	engine.console.clear();
+	engine.demo.clear();
+	engine.recording = true;
+	frame();
+	CHECK(said("native: saved\n"));
+	engine.recording = false;
+	engine.playing = true;
+	CHECK(engine.demo.size() == 1);
+	engine.ReadBlock(engine.demo[0]);
+	CHECK(said("native: same\n"));
+	manager.OnEngineUnload();
+	CHECK(engine.hooks.empty());
+
+	// A game where the function can't be hooked says it once.
+	Game old;
+	old.engine.started = true;
+	old.engine.can_hook = false;
+	old.Write("a/main.lua", "");
+	TurnOnAll(*old.manager);
+	old.engine.console.clear();
+	old.manager->Dispatch(Event::FRAME);
+	CHECK(old.engine.Has("can't read their data from demos"));
+	old.engine.console.clear();
+	old.manager->Dispatch(Event::FRAME);
+	CHECK(old.engine.console.empty());
+}
+
 // Unloading a plugin, replacing its files, and loading it again after the player's answer.
 // A native plugin that measures the others, and finds out who prints.
 static void TestWatching()
@@ -2723,6 +2902,7 @@ int main()
 	TestHooks();
 	TestFunctionHooks();
 	TestNative();
+	TestDemos();
 	TestTogether();
 	TestWatching();
 	TestTimesInside();

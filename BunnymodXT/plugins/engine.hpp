@@ -177,6 +177,11 @@ namespace Plugins
 		virtual PlayerInfo Player() = 0;
 		virtual void View(Vec3& origin, Vec3& angles) = 0;
 
+		virtual bool RecordingDemo() = 0;
+		virtual bool PlayingDemo() = 0;
+		// Saves a block of data of the client library in the demo.
+		virtual void WriteDemo(const void* data, size_t size) = 0;
+
 		// The rest of the entity functions can only be called when this is true.
 		virtual bool ServerActive() = 0;
 		virtual int PlayerEntity() = 0;

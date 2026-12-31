@@ -191,6 +191,7 @@ set (HEADER_FILES
 	BunnymodXT/helper_functions.hpp
 	# [Plugins] Added start: the headers of the plugin system.
 	BunnymodXT/plugins/bxt_plugin.h
+	BunnymodXT/plugins/demo_data.hpp
 	BunnymodXT/plugins/engine.hpp
 	BunnymodXT/plugins/game_engine.hpp
 	BunnymodXT/plugins/hidden_commands.hpp
@@ -228,6 +229,7 @@ set (SOURCE_FILES
 	BunnymodXT/splits.cpp
 	BunnymodXT/helper_functions.cpp
 	# [Plugins] Added start: the code of the plugin system.
+	BunnymodXT/plugins/demo_data.cpp
 	BunnymodXT/plugins/game_engine.cpp
 	BunnymodXT/plugins/hidden_commands.cpp
 	BunnymodXT/plugins/hook_points.cpp

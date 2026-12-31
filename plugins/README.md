@@ -110,6 +110,10 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 | `"stuck"` | The player is stuck. `bxt.set_ground_entity(number)` works only here. |
 | `"unload"` | The plugin is about to be unloaded. |
 | `"plugin_load"`, `"plugin_unload"` | Another plugin has been loaded, or is about to be unloaded. Gets its name. Needs API 5. |
+| `"demo_record"` | Recording a demo has started, or goes on in another level. Needs API 7, like the ones below. |
+| `"demo_play"` | A demo has started to play, or goes on in another level. |
+| `"demo_stop"` | Recording or playing has ended. |
+| `"demo_data"` | The playing demo has data from this plugin. Gets it as a [buffer](https://luau.org/library#buffer-library). |
 
 ### Drawing
 
@@ -150,6 +154,31 @@ These need a running server, so they return `nil` or an empty list in demos and 
 
 Entities have the fields of `entvars_t`, such as `entity.classname`, `entity.origin`, `entity.health` or `entity.groundentity`, and also `index`, `valid`, `private_data` and `entvars`. Fields that aren't set are `nil`, and so are all fields after the entity is removed. Entities can't be changed from scripts.
 
+### Demos
+
+A plugin can save its own data in the demos that the player records, and gets it back at the same moment when the demo is played. Demos with data also play without the plugin. Needs API 7.
+
+| Function | |
+| --- | --- |
+| `bxt.demo.write(data)` | Saves a string or a buffer of up to 1 MB. Returns `false` if no demo is being recorded, or if `"demo_record"` hasn't come yet. |
+| `bxt.demo.recording()`, `bxt.demo.playing()` | |
+
+```lua
+bxt.on("demo_record", function()
+	bxt.demo.write("1 hello") -- 1 is the version of the data.
+end)
+
+bxt.on("demo_data", function(data)
+	print(buffer.tostring(data))
+end)
+```
+
+- At `"demo_record"`, save everything that is needed from there on, and later only what changes, to keep demos small.
+- At `"demo_play"`, forget everything from before. A demo can start again at any time, for example when the camera plugin goes back in it.
+- Start the data with a number for its version, so that newer versions of the plugin can still read old demos.
+- The data belongs to the name of the plugin's folder. If the folder gets another name, the plugin doesn't get the data of older demos.
+- Plugins that are loaded in the middle of a demo get `"demo_record"` or `"demo_play"` too.
+
 ### Memory
 
 For debugging tools. Addresses differ between game versions, so check `bxt.build()`. Reading a wrong address returns `nil` and doesn't crash the game.
@@ -183,6 +212,8 @@ Since API 5 native plugins can work together:
 - `BXT_EVENT_PLUGIN_LOAD` and `BXT_EVENT_PLUGIN_UNLOAD` tell when another plugin comes or goes. The functions of a plugin can't be used after it's unloaded.
 
 Since API 6 a native plugin can watch the others. After `measure(plugin, 1)`, `plugin_times` gives the time that each plugin has used in its events and commands. In a detour of the function that prints to the console, `printing_plugin` tells which plugin the text is from.
+
+Since API 7 a native plugin can save its own data in demos with `demo_write`, and read it back with `demo_read` in the event `BXT_EVENT_DEMO_DATA`. It works like in [scripts](#demos).
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 

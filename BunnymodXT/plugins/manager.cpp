@@ -47,7 +47,9 @@ namespace Plugins
 		, folder(std::move(folder))
 		, hooks(engine)
 		, hidden(engine, hooks)
+		, demo_data(engine, hooks)
 	{
+		demo_data.on_data = [this](const std::string& plugin, const std::string& data) { OnDemoData(plugin, data); };
 		ReadSettings();
 	}
 
@@ -814,6 +816,78 @@ namespace Plugins
 		printing = outer;
 	}
 
+	void Manager::Tell(Entry& entry, Event event, const char* text)
+	{
+		std::string error;
+		++depth;
+		{
+			const Timer timer(*this, entry.times.other_events);
+			if (!entry.plugin->OnEvent(event, text, error) || new_conflict)
+				Fail(entry, error);
+		}
+		--depth;
+	}
+
+	void Manager::OnDemoStart()
+	{
+		demo_data.Reset();
+		for (auto& entry : entries)
+			entry->demo_start = true;
+	}
+
+	void Manager::UpdateDemo()
+	{
+		if (depth > 0 || entries.empty())
+			return;
+
+		const auto now = engine.PlayingDemo() ? Event::DEMO_PLAY : engine.RecordingDemo() ? Event::DEMO_RECORD : Event::DEMO_STOP;
+		for (size_t i = 0; i < entries.size(); ++i) {
+			auto& entry = *entries[i];
+			const bool start = std::exchange(entry.demo_start, false) && now != Event::DEMO_STOP;
+			if (entry.failed || (entry.demo == now && !start))
+				continue;
+			// Set first, because the plugin can write to the demo from the event.
+			entry.demo = now;
+			Tell(entry, now);
+		}
+		SweepAndResolveFailed();
+	}
+
+	bool Manager::WriteDemo(const Plugin& plugin, const void* data, size_t size)
+	{
+		if (!engine.RecordingDemo() || size > DemoData::MAX_SIZE)
+			return false;
+		for (const auto& entry : entries)
+			if (entry->plugin.get() == &plugin) {
+				if (entry->demo != Event::DEMO_RECORD || entry->demo_start)
+					return false;
+				demo_data.Write(plugin.info.name, data, size);
+				return true;
+			}
+		return false;
+	}
+
+	void Manager::OnDemoData(const std::string& plugin, const std::string& data)
+	{
+		// This comes from the engine, so it can't be inside of a plugin, unless that does something strange.
+		if (depth > 0)
+			return;
+		UpdateDemo();
+		const auto entry = Find(plugin);
+		if (!entry || entry->failed || entry->demo != Event::DEMO_PLAY)
+			return;
+		demo_block = &data;
+		Tell(*entry, Event::DEMO_DATA);
+		demo_block = nullptr;
+		SweepAndResolveFailed();
+	}
+
+	void Manager::SweepAndResolveFailed()
+	{
+		if (std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry->failed; }))
+			SweepAndResolve();
+	}
+
 	void Manager::Dispatch(Event event, const char* text)
 	{
 		if (event == Event::FRAME) {
@@ -824,6 +898,12 @@ namespace Plugins
 
 		if (entries.empty())
 			return;
+
+		if (event == Event::FRAME) {
+			if (!demo_data.Update())
+				Print("Plugins can't read their data from demos in this version of the game.");
+			UpdateDemo();
+		}
 
 		bool failed = false;
 		++depth;
@@ -1064,6 +1144,7 @@ namespace Plugins
 		errors.clear();
 		UnloadAll();
 		hidden.OnEngineUnload();
+		demo_data.OnEngineUnload();
 		load_all_later = false;
 		load_later.clear();
 		commands.clear();
