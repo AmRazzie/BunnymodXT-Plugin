@@ -61,6 +61,7 @@ Included here:
 - `tankfird`: the features from Tankfird's version of Bunnymod XT.
 - `hlinspect`: shows monster schedules, routes, sounds, scripted sequences and nodes. A port of HLInspect, under the GNU GPL version 3.
 - `strafe-guide`: shows whether you strafe too slow or too fast, the timing of your jumps and scrolling, and the time you lose.
+- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 10.
 - `native-example`: the speed meter as a native plugin, which has to be compiled first.
 
 ## Writing a script
@@ -82,7 +83,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `9`:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `10`:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
@@ -125,6 +126,8 @@ Positions, velocities and angles are Luau [vectors](https://luau.org/library#vec
 | `"stuck"` | The player is stuck. `bxt.set_ground_entity(number)` works only here. |
 | `"unload"` | The plugin is about to be unloaded. |
 | `"plugin_load"`, `"plugin_unload"` | Another plugin has been loaded, or is about to be unloaded. Gets its name. Needs API 5. |
+| `"key"` | A key or mouse button, while the plugin shows the [mouse pointer](#menus-with-the-mouse). Gets its name, and `true` if it's pressed or `false` if it's released. Needs API 10. |
+| `"mouse_lost"` | The mouse pointer was taken away from the plugin, so close the menu. Needs API 10. |
 | `"demo_record"` | Recording a demo has started, or goes on in another level. Needs API 7, like the ones below. |
 | `"demo_play"` | A demo has started to play, or goes on in another level. |
 | `"demo_stop"` | Recording or playing has ended. |
@@ -139,6 +142,7 @@ Colors are from 0 to 255. In the `"hud"` and `"labels"` events:
 | `hud:text(x, y, text [, r, g, b])` | Draws text and returns where it ends. The default color is `con_color`. |
 | `hud:list(x, y, lines)` | Draws a list of lines, continuing in the next column at the bottom of the screen. |
 | `hud:text_width(text)` | |
+| `hud:fill(x, y, width, height, r, g, b [, a])` | Draws a filled box. With `a` below 255 what's behind it shows through. Needs API 10. |
 | `hud:place(x, y, offset, anchor)` | The position with strings like the ones in `bxt_hud_*_offset` and `bxt_hud_*_anchor`. |
 | `hud.width`, `hud.height`, `hud.line_height` | |
 | `bxt.to_screen(point)` | Where a point in the world is on the screen, or `nil` if it's behind the camera. |
@@ -154,6 +158,48 @@ In the `"world"` event:
 | `world:triangles(points)` | |
 | `world:box(corner, corner)`, `world:wirebox(corner, corner)` | |
 | `world:pyramid(base, width, height)`, `world:sphere(center, radius)` | |
+
+### Menus with the mouse
+
+A plugin can show a mouse pointer and use the mouse and the keys for its menu. It works in the same way in demos and with `sv_cheats 0`. Needs API 10. [`menu-example`](menu-example/main.lua) is a complete menu.
+
+| Function | |
+| --- | --- |
+| `bxt.mouse.show([speed])` | Shows the pointer in the middle of the screen. The mouse doesn't turn the player until it's hidden again. The speed is from 0.05 to 20, with 1 as normal. Returns `true`, or `false` and the reason, for example if no level is loaded. |
+| `bxt.mouse.hide()` | Gives the mouse and the keys back to the game. |
+| `bxt.mouse.position()` | `x` and `y` on the HUD, or `nil` if this plugin doesn't show the pointer. |
+
+```lua
+bxt.command("bxt_my_menu", function()
+	local shown, reason = bxt.mouse.show()
+	if not shown then
+		print(reason)
+	end
+end)
+
+bxt.on("hud", function(hud)
+	if bxt.mouse.position() then
+		hud:fill(100, 100, 200, 50, 0, 0, 0, 200)
+		hud:text(110, 110, "Click to close", 255, 255, 255)
+	end
+end)
+
+bxt.on("key", function(key, down)
+	if key == "mouse1" and down then
+		bxt.mouse.hide()
+	end
+	return key == "enter" -- Keeps Enter from the game.
+end)
+```
+
+- The names of the keys are the ones for `bind`, in lowercase, such as `"a"`, `"uparrow"`, `"mouse1"`, `"mwheelup"` or `"escape"`.
+- Return `true` from `"key"` to keep a pressed key from the game. The others still do what they are bound to, so the player can walk while the menu is open, and the key that has opened the menu runs its command again.
+- The game never gets the mouse buttons, the wheel and Esc while the pointer is shown. The plugin never gets the key for the console.
+- The system repeats keys that are held down, and then `"key"` comes again with `true`.
+- Only one plugin at a time has the pointer. It gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
+- While the console is open, the game has the mouse and the keys, and the menu gets them back after that.
+- While a demo plays, the game opens its own menu for every key that the plugin doesn't keep, and the key for your menu needs `bxt_allow_keypresses_in_demo 1`.
+- On Linux the pointer can't be shown yet.
 
 ### Entities
 
@@ -237,6 +283,8 @@ Since API 9 the player can hide everything that a plugin draws, and turn off the
 - The events for drawing don't come while the HUD is hidden, so do everything else in `BXT_EVENT_FRAME`. If the plugin draws in a detour, check `hud_hidden` there. Scripts don't have to do anything: they get their events, but nothing is drawn.
 - The detours of `engine:Key_Event` and `client:HUD_Key_Event` only hear about released keys while the keybinds are off. After `always_get_keys` they are always called, and have to check `keys_off` themselves.
 - Close an open menu in both cases, so that it doesn't keep the mouse or the keys.
+
+Since API 10 a native plugin can also show the mouse pointer for a menu with `mouse_show`, get the keys with `BXT_EVENT_KEY`, and draw boxes with `fill_box`. It works like in [scripts](#menus-with-the-mouse), and hides the pointer by itself in the cases above.
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 

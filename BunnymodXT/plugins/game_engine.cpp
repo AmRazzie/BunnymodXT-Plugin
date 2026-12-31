@@ -123,6 +123,9 @@ namespace Plugins
 	{
 		if (manager)
 			manager->Dispatch(event, text);
+		// Above everything that the plugins draw.
+		if (manager && event == Event::LABELS)
+			manager->GetMouse().Draw();
 	}
 
 	bool AnyLoaded()
@@ -238,6 +241,12 @@ namespace Plugins
 			return false;
 		value = cvar->string;
 		return true;
+	}
+
+	float* GameEngine::CVarNumber(const char* name)
+	{
+		const auto cvar = HwDLL::GetInstance().FindCVar(name);
+		return cvar ? &cvar->value : nullptr;
 	}
 
 	void GameEngine::ForgetCVars()
@@ -571,6 +580,51 @@ namespace Plugins
 		int width = 0, height = 0;
 		ClientDLL::GetInstance().pEngfuncs->pfnDrawConsoleStringLen(text, &width, &height);
 		return width;
+	}
+
+	void GameEngine::FillBox(int x, int y, int width, int height, const Color& color)
+	{
+		// The game's own functions for this add to the colors behind, or aren't in every version.
+		glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+		glDisable(GL_TEXTURE_2D);
+		glDisable(GL_ALPHA_TEST);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glColor4f(color.r, color.g, color.b, color.a);
+		glBegin(GL_QUADS);
+		glVertex2i(x, y);
+		glVertex2i(x + width, y);
+		glVertex2i(x + width, y + height);
+		glVertex2i(x, y + height);
+		glEnd();
+		glPopAttrib();
+	}
+
+	bool GameEngine::MovePointer(int middle_x, int middle_y, int& x, int& y)
+	{
+		#ifdef _WIN32
+		static POINT last = {};
+		const HWND window = GetForegroundWindow();
+		DWORD process = 0;
+		RECT area;
+		POINT pointer;
+		if (!window || !GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId()
+			|| !GetWindowRect(window, &area) || !GetCursorPos(&pointer))
+			return false;
+		POINT middle = { middle_x, middle_y };
+		if (!PtInRect(&area, middle))
+			middle = { (area.left + area.right) / 2, (area.top + area.bottom) / 2 };
+		x = pointer.x - last.x;
+		y = pointer.y - last.y;
+		if (pointer.x != middle.x || pointer.y != middle.y)
+			SetCursorPos(middle.x, middle.y);
+		// With a scaled screen, this can be a little different from what was set.
+		if (!GetCursorPos(&last))
+			last = middle;
+		return true;
+		#else
+		return false;
+		#endif
 	}
 
 	bool GameEngine::WorldToScreen(const Vec3& point, int& x, int& y)

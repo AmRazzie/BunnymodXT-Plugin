@@ -48,7 +48,18 @@ namespace Plugins
 		, hooks(engine)
 		, hidden(engine, hooks)
 		, demo_data(engine, hooks)
+		, mouse(engine, hooks)
 	{
+		mouse.keys_off = [this] { return keys_off; };
+		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
+			for (auto& entry : entries)
+				if (entry->plugin.get() == plugin) {
+					if (!entry->failed)
+						Tell(*entry, event, text);
+					break;
+				}
+			SweepAndResolveFailed();
+		};
 		demo_data.on_data = [this](const std::string& plugin, const std::string& data) { OnDemoData(plugin, data); };
 		ReadSettings();
 	}
@@ -543,6 +554,7 @@ namespace Plugins
 				name.second = nullptr;
 
 		measuring.erase(entry.plugin.get());
+		mouse.Forget(*entry.plugin);
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
 		if (entry.plugin->Stop()) {
@@ -925,6 +937,7 @@ namespace Plugins
 			if (!demo_data.Update())
 				Print("Plugins can't read their data from demos in this version of the game.");
 			UpdateDemo();
+			mouse.Frame();
 		}
 
 		bool failed = false;
@@ -1171,6 +1184,7 @@ namespace Plugins
 		UnloadAll();
 		hidden.OnEngineUnload();
 		demo_data.OnEngineUnload();
+		mouse.OnEngineUnload();
 		load_all_later = false;
 		load_later.clear();
 		commands.clear();

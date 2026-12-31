@@ -145,6 +145,12 @@ struct FakeEngine : IEngine
 		value = game_cvars[name];
 		return true;
 	}
+	std::map<std::string, float> numbers;
+	float* CVarNumber(const char* name) override
+	{
+		const auto it = numbers.find(name);
+		return it == numbers.end() ? nullptr : &it->second;
+	}
 	bool RegisterCommand(const std::string& name) override { return commands.insert(name).second; }
 
 	std::map<std::string, std::string> aliases;
@@ -157,7 +163,8 @@ struct FakeEngine : IEngine
 	int BuildNumber() override { return 6153; }
 	float time = 12.5f;
 	float Time() override { return time; }
-	std::string MapName() override { return "c1a0"; }
+	std::string map = "c1a0";
+	std::string MapName() override { return map; }
 	double TimerSeconds(bool& running) override { running = true; return 61.5; }
 	PlayerInfo Player() override { return player; }
 	void View(Vec3& origin, Vec3& angles) override { origin = { 1, 2, 3 }; angles = view_angles; }
@@ -232,6 +239,13 @@ struct FakeEngine : IEngine
 		return x + StringWidth(text);
 	}
 	int StringWidth(const char* text) override { return static_cast<int>(std::strlen(text)) * 5; }
+	struct Box
+	{
+		int x, y, width, height;
+		Color color;
+	};
+	std::vector<Box> boxes;
+	void FillBox(int x, int y, int width, int height, const Color& color) override { boxes.push_back({ x, y, width, height, color }); }
 	bool WorldToScreen(const Vec3& point, int& x, int& y) override
 	{
 		x = static_cast<int>(point.x);
@@ -246,9 +260,19 @@ struct FakeEngine : IEngine
 		drawn.push_back({ primitive, mode, color, { vertices, vertices + count } });
 	}
 
+	// The system's pointer, from the middle of the window.
+	bool has_window = false;
+	int system_x = 0, system_y = 0;
+	bool MovePointer(int, int, int& x, int& y) override
+	{
+		x = std::exchange(system_x, 0);
+		y = std::exchange(system_y, 0);
+		return has_window;
+	}
+
 	bool ReadMemory(uintptr_t address, void* out, size_t size) override
 	{
-		for (const auto fake : { &function, &first_command, &first_variable, &read_buffer })
+		for (const auto fake : { &function, &first_command, &first_variable, &read_buffer, &create_move })
 			if (address == reinterpret_cast<uintptr_t>(fake) && size <= 16) {
 				// Hooking changes the start of a real function.
 				void* const start[16 / sizeof(void*)] = { fake->code };
@@ -268,6 +292,8 @@ struct FakeEngine : IEngine
 	}
 	uintptr_t Symbol(const std::string& module, const std::string& name) override
 	{
+		if (module == "client" && name == "CL_CreateMove")
+			return reinterpret_cast<uintptr_t>(&create_move);
 		return module == "client" && name == "Demo_ReadBuffer" ? reinterpret_cast<uintptr_t>(&read_buffer) : 0;
 	}
 	uintptr_t WorldGraph() override { return world_graph; }
@@ -309,6 +335,8 @@ struct FakeEngine : IEngine
 	FakeFunction& first_variable = *static_cast<FakeFunction*>(first_variable_memory.Address());
 	Jump read_buffer_memory;
 	FakeFunction& read_buffer = *static_cast<FakeFunction*>(read_buffer_memory.Address());
+	Jump create_move_memory;
+	FakeFunction& create_move = *static_cast<FakeFunction*>(create_move_memory.Address());
 	cl_enginefunc_t functions{};
 	bool started = false;
 	std::map<FakeFunction*, void*> hooks; // With their original code.
@@ -942,7 +970,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 9)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 10)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -2097,6 +2125,14 @@ static void TestFunctionHooks()
 		CHECK(kept(5) == 10 && kept_b(5) == 10 && original_c(5) == 10);
 		hooks.ForgetRemoved();
 
+		// The plugin system's own detour is called after the ones that are already there, also when it can't be hooked at first.
+		CHECK(hooks.Add(&first, target, a, out_a) && hooks.Add(&third, target, b, out_b, true));
+		CHECK(game.Call(5) == 101 && engine.times_hooked == 2);
+		hooks.RemoveAll(&first);
+		CHECK(game.Call(5) == 100);
+		hooks.RemoveAll(&third);
+		CHECK(game.Call(5) == 10 && engine.hooks.empty());
+
 		// The library is loaded again to the same address. Both plugins hook it again, one after the other.
 		CHECK(hooks.Add(&first, target, a, out_a) && hooks.Add(&second, target, b, out_b));
 		game.Reload();
@@ -2105,7 +2141,7 @@ static void TestFunctionHooks()
 		CHECK(game.Call(5) == 110);
 		CHECK(hooks.Remove(&first, target) && hooks.Add(&first, target, a, out_a));
 		CHECK(game.Call(5) == 101);
-		CHECK(engine.times_hooked == 3);
+		CHECK(engine.times_hooked == 4);
 
 		// It can't be hooked again, so the new one is refused, and the others don't stop the game's function.
 		game.Reload();
@@ -2985,6 +3021,423 @@ static void TestToggles()
 	HookPoints::SetFilter("client:HUD_Key_Event", nullptr);
 }
 
+// The game's code for the mouse, which turns the player or walks with +strafe.
+struct FakeMouse
+{
+	static inline FakeEngine* engine;
+	static inline float angles[3];
+	static inline int right, down; // How far the mouse went since the game has read it.
+	static inline bool walks;
+	static inline int console_open;
+	static inline int moves;
+
+	static void __cdecl CreateMove(float, usercmd_s* cmd, int active)
+	{
+		++moves;
+		*cmd = {};
+		if (!active)
+			return;
+		cmd->forwardmove = 400; // The player also holds a key.
+		cmd->buttons = 8;
+		const float x = std::exchange(right, 0) * engine->numbers["sensitivity"], y = std::exchange(down, 0) * engine->numbers["sensitivity"];
+		if (walks) {
+			cmd->sidemove += engine->numbers["m_side"] * x;
+			cmd->forwardmove -= engine->numbers["m_forward"] * y;
+		} else {
+			angles[1] -= engine->numbers["m_yaw"] * x;
+			angles[0] = std::max(std::min(angles[0] + engine->numbers["m_pitch"] * y, 89.0f), -89.0f);
+		}
+		std::copy(angles, angles + 3, &cmd->viewangles[0]);
+	}
+
+	static usercmd_t Move()
+	{
+		usercmd_t cmd = {};
+		reinterpret_cast<void (__cdecl*)(float, usercmd_s*, int)>(engine->create_move.code)(0.01f, &cmd, 1);
+		return cmd;
+	}
+
+	static void Start(FakeEngine& used)
+	{
+		engine = &used;
+		engine->create_move.code = reinterpret_cast<void*>(&CreateMove);
+		engine->numbers = { { "sensitivity", 2.0f }, { "m_yaw", 0.022f }, { "m_pitch", -0.022f }, { "m_side", 0.8f }, { "m_forward", 1.0f },
+			{ "lookstrafe", 0.0f } };
+		engine->functions.GetViewAngles = [](float* out) { std::copy(angles, angles + 3, out); };
+		engine->functions.SetViewAngles = [](float* in) { std::copy(in, in + 3, angles); };
+		engine->functions.Con_IsVisible = [] { return console_open; };
+		engine->functions.GetWindowCenterX = engine->functions.GetWindowCenterY = [] { return 0; };
+		engine->started = true;
+		angles[0] = 10;
+		angles[1] = 20;
+		right = down = console_open = moves = 0;
+		walks = false;
+	}
+};
+
+static void TestMouse()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& hw = HwDLL::GetInstance();
+	FakeMouse::Start(engine);
+	HookKeys(manager, engine);
+	const auto said = [&](const std::string& text) {
+		const bool result = engine.console == text;
+		if (!result)
+			std::cout << "Printed: " << engine.console;
+		engine.console.clear();
+		return result;
+	};
+	const auto run = [&](const std::string& code) {
+		manager.OnCommand({ "bxt_menu", code });
+	};
+	const auto key = [&](int code, int down) {
+		hw.queue.clear();
+		HwDLL::HOOKED_Key_Event(code, down);
+		return hw.queue;
+	};
+	const std::string menu = R"(
+		local name = bxt.plugin
+		bxt.command(name == 'menu' and 'bxt_menu' or 'bxt_other', function(what)
+			if what == 'show' then print(bxt.mouse.show())
+			elseif what == 'fast' then print(bxt.mouse.show(4))
+			elseif what == 'wrong' then print(pcall(bxt.mouse.show, 0))
+			elseif what == 'hide' then bxt.mouse.hide()
+			else print(bxt.mouse.position()) end
+		end)
+		bxt.on('key', function(key, down)
+			print(name, key, down)
+			if key == 'x' and down then bxt.mouse.hide() end
+			if key == 'e' then error('oops') end
+			return key == 'k' or key == 'x'
+		end)
+		bxt.on('mouse_lost', function() print(name, 'lost', bxt.mouse.position()) end)
+		bxt.on('hud', function(hud)
+			hud:fill(1.5, 2, 30, 40, 255, 0, 51, 102)
+			hud:fill(1, 2, 0, 40, 255, 0, 0)
+			hud:fill(0/0, 2, 1/0, 40, 255, 0, 0)
+		end)
+	)";
+	game.Write("menu/main.lua", menu);
+	game.Write("other/main.lua", menu);
+	TurnOnAll(manager);
+	hw.bound = { { 'k', "kill" }, { 'w', "+forward" }, { 'm', "bxt_menu show" }, { 'x', "bxt_menu show" }, { K_MOUSE1, "+attack" }, { K_ESCAPE, "escape" } };
+	engine.console.clear();
+
+	// Filled boxes.
+	game.Hud();
+	CHECK(engine.boxes.size() == 4 && engine.boxes[0].x == 1 && engine.boxes[0].y == 2 && engine.boxes[0].width == 30 && engine.boxes[0].height == 40);
+	CHECK(engine.boxes[0].color.r == 1 && engine.boxes[0].color.g == 0 && Near(engine.boxes[0].color.b, 0.2) && Near(engine.boxes[0].color.a, 0.4));
+	manager.SetHud("menu", false);
+	engine.boxes.clear();
+	game.Hud();
+	CHECK(engine.boxes.size() == 2);
+	manager.SetHud("menu", true);
+	engine.console.clear();
+
+	// Without the pointer, the game has everything.
+	CHECK(key('k', 1) == "kill\n");
+	key('k', 0);
+	run("position");
+	CHECK(said("\n"));
+	FakeMouse::right = 100;
+	FakeMouse::Move();
+	CHECK(Near(FakeMouse::angles[1], 20 - 4.4) && FakeMouse::moves == 1);
+	FakeMouse::angles[1] = 20;
+
+	// The key that opens the menu is still down, and the system repeats it.
+	CHECK(key('m', 1) == "bxt_menu show\n");
+	run("show");
+	CHECK(said("true\n"));
+	key('m', 1);
+	key('m', 0);
+	CHECK(said(""));
+	run("position");
+	CHECK(said("320 240\n"));
+
+	// The mouse moves the pointer, and the player stays the same.
+	const auto still = [&](const usercmd_t& cmd) {
+		return FakeMouse::angles[0] == 10 && FakeMouse::angles[1] == 20 && cmd.viewangles[0] == 10 && cmd.viewangles[1] == 20
+			&& cmd.forwardmove == 400 && cmd.sidemove == 0 && cmd.buttons == 8
+			&& engine.numbers["m_yaw"] == 0.022f && engine.numbers["m_pitch"] == -0.022f && engine.numbers["m_side"] == 0.8f && engine.numbers["m_forward"] == 1;
+	};
+	const auto at = [&](int x, int y) {
+		run("position");
+		int now_x = -1, now_y = -1;
+		std::sscanf(engine.console.c_str(), "%d %d", &now_x, &now_y);
+		const bool result = std::abs(now_x - x) <= 1 && std::abs(now_y - y) <= 1;
+		if (!result)
+			std::cout << "The pointer is at " << engine.console;
+		engine.console.clear();
+		return result;
+	};
+	FakeMouse::right = 100;
+	FakeMouse::down = -50;
+	CHECK(still(FakeMouse::Move()) && at(420, 190));
+	FakeMouse::walks = true;
+	FakeMouse::right = -20;
+	FakeMouse::down = 10;
+	CHECK(still(FakeMouse::Move()) && at(400, 200));
+	CHECK(still(FakeMouse::Move()) && at(400, 200));
+	FakeMouse::walks = false;
+	FakeMouse::right = 5000;
+	CHECK(still(FakeMouse::Move()) && at(639, 200));
+	FakeMouse::right = -5000;
+	CHECK(still(FakeMouse::Move()) && at(0, 200));
+	run("fast");
+	FakeMouse::right = 10;
+	CHECK(said("true\n") && still(FakeMouse::Move()) && at(40, 200));
+	run("wrong");
+	CHECK(engine.Has("the speed must be from 0.05 to 20"));
+	engine.boxes.clear();
+	manager.GetMouse().Draw();
+	CHECK(engine.boxes.size() > 16 && std::abs(engine.boxes[0].x - 40) <= 1);
+	engine.console.clear();
+
+	// Keys that the plugin wants, and others.
+	CHECK(key('k', 1).empty() && key('k', 0).empty());
+	CHECK(said("menu k true\nmenu k false\n"));
+	CHECK(key('w', 1) == "+forward 119\n" && key('w', 0) == "-forward 119\n");
+	CHECK(said("menu w true\nmenu w false\n"));
+	CHECK(key(K_MOUSE1, 1).empty() && key(K_MOUSE1, 0).empty() && key(K_MWHEELUP, 1).empty() && key(K_MWHEELUP, 0).empty());
+	CHECK(said("menu mouse1 true\nmenu mouse1 false\nmenu mwheelup true\nmenu mwheelup false\n"));
+
+	// The console has everything while it's open, but a button that was held is still told to the plugin.
+	key(K_MOUSE1, 1);
+	engine.console.clear();
+	FakeMouse::console_open = 1;
+	key(K_MOUSE1, 0);
+	CHECK(said("menu mouse1 false\n"));
+	CHECK(key('k', 1) == "kill\n" && key('k', 0) != "x" && said(""));
+	FakeMouse::right = 100;
+	FakeMouse::Move();
+	CHECK(FakeMouse::angles[1] != 20 && at(40, 200));
+	FakeMouse::angles[1] = 20;
+	FakeMouse::console_open = 0;
+	CHECK(!key('`', 1).empty() || said(""));
+	key('`', 0);
+	engine.console.clear();
+
+	// A plugin that closes the menu with a key, which is held down for a while.
+	key('x', 1);
+	CHECK(said("menu x true\n"));
+	CHECK(key('x', 1).empty() && key('x', 0).empty() && said(""));
+	CHECK(key('x', 1) == "bxt_menu show\n");
+	key('x', 0);
+
+	// Esc always gives everything back, and doesn't open the game's menu.
+	run("show");
+	engine.console.clear();
+	CHECK(key(K_ESCAPE, 1).empty() && said("menu escape true\n"));
+	run("position");
+	CHECK(said("\n"));
+	CHECK(key(K_ESCAPE, 1).empty() && key(K_ESCAPE, 0).empty() && said(""));
+	manager.Dispatch(Event::FRAME);
+	CHECK(said("menu lost\n"));
+	CHECK(key(K_ESCAPE, 1) == "escape\n");
+	key(K_ESCAPE, 0);
+
+	// A button that the game had before the menu.
+	CHECK(key(K_MOUSE1, 1) == "+attack 241\n");
+	run("show");
+	CHECK(key(K_MOUSE1, 0) == "-attack 241\n");
+	engine.console.clear();
+
+	// Another plugin takes it.
+	manager.OnCommand({ "bxt_other", "show" });
+	manager.Dispatch(Event::FRAME);
+	CHECK(said("true\nmenu lost\n"));
+	key('k', 1);
+	key('k', 0);
+	CHECK(said("other k true\nother k false\n"));
+	run("hide");
+	manager.OnCommand({ "bxt_other", "position" });
+	CHECK(said("320 240\n"));
+	manager.OnCommand({ "bxt_other", "hide" });
+	manager.Dispatch(Event::FRAME);
+	CHECK(said(""));
+
+	// The things that take the pointer away, and don't let it come back.
+	const auto loses = [&](const std::function<void()>& change, const std::string& reason, const std::function<void()>& undo) {
+		run("show");
+		change();
+		engine.console.clear();
+		CHECK(key('k', 1) != "x" && said(""));
+		key('k', 0);
+		manager.Dispatch(Event::FRAME);
+		CHECK(said("menu lost\n"));
+		run("show");
+		CHECK(said("false " + reason + "\n"));
+		undo();
+		engine.console.clear();
+	};
+	loses([&] { manager.SetKeys(false); }, "the keybinds of all plugins are off, turn them on with bxt_plugins_keys 1", [&] { manager.SetKeys(true); });
+	loses([&] { manager.SetHud("menu", false); }, "the plugin is hidden, show it with bxt_plugins_hud menu 1 or bxt_plugins_hud all 1",
+		[&] { manager.SetHud("menu", true); });
+	loses([&] { engine.map = ""; }, "no level is loaded", [&] { engine.map = "c1a0"; });
+
+	// In demos the game may not ask for the movement.
+	run("show");
+	engine.console.clear();
+	engine.playing = true;
+	FakeMouse::right = 50;
+	manager.Dispatch(Event::FRAME);
+	CHECK(at(370, 240) && FakeMouse::angles[1] == 20);
+	FakeMouse::right = 50;
+	FakeMouse::Move();
+	manager.Dispatch(Event::FRAME);
+	CHECK(at(420, 240));
+	// Or not even read the mouse.
+	run("hide");
+	run("show");
+	engine.has_window = true;
+	engine.system_x = 1000;
+	manager.Dispatch(Event::FRAME);
+	engine.system_x = 30;
+	manager.Dispatch(Event::FRAME);
+	CHECK((engine.console.clear(), at(350, 240)));
+	engine.playing = engine.has_window = false;
+
+	// After the client library was loaded again.
+	manager.OnClientInit();
+	FakeMouse::Start(engine);
+	manager.Dispatch(Event::FRAME);
+	FakeMouse::right = 10;
+	FakeMouse::Move();
+	CHECK(at(360, 240) && FakeMouse::angles[1] == 20);
+
+	// Without Key_Event(), the client library hears about the keys.
+	CHECK(ClientDLL::HOOKED_HUD_Key_Event(1, 'k', "kill") == 0 && ClientDLL::HOOKED_HUD_Key_Event(0, 'k', "kill") == 0);
+	CHECK(ClientDLL::HOOKED_HUD_Key_Event(1, 'w', "+forward") == 1 && ClientDLL::HOOKED_HUD_Key_Event(0, 'w', "+forward") == 1);
+
+	// An error, and unloading.
+	key('e', 1);
+	key('e', 0);
+	CHECK(engine.Has("oops") && manager.GetLoaded().size() == 1);
+	CHECK(key('k', 1) == "kill\n");
+	key('k', 0);
+	manager.Load("menu");
+	run("show");
+	manager.Unload("menu");
+	FakeMouse::right = 100;
+	FakeMouse::Move();
+	CHECK(FakeMouse::angles[1] != 20 && key('k', 1) == "kill\n");
+	key('k', 0);
+
+	// A native plugin.
+	const auto file = "plugin" + fs::path(MOUSE_LIBRARY).extension().string();
+	fs::create_directories(game.folder / "native");
+	fs::copy_file(MOUSE_LIBRARY, game.folder / "native" / file);
+	manager.Load("native");
+	engine.boxes.clear();
+	game.Hud();
+	CHECK(std::any_of(engine.boxes.begin(), engine.boxes.end(), [](const auto& box) { return box.width == 3 && box.color.a == 0.5f; }));
+	engine.console.clear();
+	manager.OnCommand({ "bxt_native_menu" });
+	CHECK(key('k', 1).empty() && key('k', 0).empty() && key('w', 1) == "+forward 119\n");
+	key('w', 0);
+	CHECK(said("shown\nk 1 1 320 240\nk 0 1 320 240\nw 1 1 320 240\nw 0 1 320 240\n"));
+	key(K_ESCAPE, 1);
+	key(K_ESCAPE, 0);
+	manager.Dispatch(Event::FRAME);
+	CHECK(said("escape 1 1 320 240\nlost\n"));
+	manager.OnCommand({ "bxt_native_menu" });
+	manager.OnCommand({ "bxt_native_menu", "hide" });
+	CHECK(key('k', 1) == "kill\n");
+	key('k', 0);
+	manager.Unload("native");
+
+	// If the function can't be hooked.
+	manager.Load("menu");
+	manager.OnClientInit();
+	engine.can_hook = false;
+	engine.console.clear();
+	run("show");
+	CHECK(said("false the mouse can't be read in this version of the game\n"));
+
+	manager.OnEngineUnload();
+	HookPoints::SetFilter("engine:Key_Event", nullptr);
+	HookPoints::SetFilter("client:HUD_Key_Event", nullptr);
+
+	CHECK(KeyName('A') == "a" && KeyName(';') == "semicolon" && KeyName(K_F12) == "f12" && KeyName(K_MOUSE3) == "mouse3" && KeyName(K_AUX32) == "aux32"
+		&& KeyName(K_BACKSPACE) == "backspace" && KeyName(200) == "key200" && KeyName(K_SPACE) == "space");
+}
+
+static void TestMenuExample()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	FakeMouse::Start(engine);
+	game.Copy("menu-example");
+	TurnOnAll(manager);
+	const auto toggle = [&] { manager.OnCommand({ "bxt_menu_example" }); };
+	const auto drew = [&](const std::string& text) {
+		game.Hud();
+		return engine.Drew(text);
+	};
+	const auto move = [&](int right, int down) {
+		FakeMouse::right = right;
+		FakeMouse::down = down;
+		FakeMouse::Move();
+	};
+	const auto click = [&](int key = K_MOUSE1) {
+		manager.GetMouse().TakeKey(key, true);
+		manager.GetMouse().TakeKey(key, false);
+	};
+
+	CHECK(!drew("Menu example"));
+	toggle();
+	CHECK(drew("Menu example") && drew("[x] Show speed") && drew("[  ] Show health") && drew("Bar size: 2 (use the wheel)"));
+	// Each row has 16 pixels. The pointer goes from the middle to the second one.
+	move(200 - 320, 140 - 240);
+	click();
+	CHECK(drew("[x] Show health") && engine.cvars["bxt_menu_example_health"] == "1");
+	click(K_MWHEELUP);
+	CHECK(drew("Bar size: 3 (use the wheel)"));
+	click(K_MWHEELDOWN);
+	click(K_MWHEELDOWN);
+	click(K_MWHEELDOWN);
+	CHECK(drew("Bar size: 1 (use the wheel)"));
+
+	// Moving it by its title.
+	move(0, -32);
+	manager.GetMouse().TakeKey(K_MOUSE1, true);
+	move(50, 20);
+	game.Hud();
+	manager.GetMouse().TakeKey(K_MOUSE1, false);
+	move(0, 100);
+	game.Hud();
+	const auto title = std::find_if(engine.texts.begin(), engine.texts.end(), [](const auto& text) { return text.text == "Menu example"; });
+	CHECK(title != engine.texts.end() && std::abs(title->x - 156) <= 1 && std::abs(title->y - 123) <= 1);
+
+	click(K_ESCAPE);
+	manager.Dispatch(Event::FRAME);
+	CHECK(!drew("Menu example"));
+	toggle();
+	CHECK(drew("Menu example"));
+	toggle();
+	CHECK(!drew("Menu example"));
+	manager.SetKeys(false);
+	engine.console.clear();
+	toggle();
+	CHECK(engine.Has("The menu can't be opened: the keybinds of all plugins are off") && !drew("Menu example"));
+	CHECK(manager.GetLoaded().size() == 1);
+}
+
+static void TestStillPointer()
+{
+	StillPointer still;
+	const auto moved = [&](int x, int y, double now, int real_x, int real_y) {
+		const bool result = still.Correct(x, y, now);
+		return x == real_x && y == real_y && result == (x || y);
+	};
+	CHECK(moved(1, 0, 0, 1, 0) && moved(1, 0, 0.1, 1, 0) && moved(1, 0, 0.3, 0, 0) && moved(1, 0, 0.4, 0, 0));
+	CHECK(moved(5, 3, 0.5, 4, 3) && moved(1, 0, 0.6, 0, 0));
+}
+
 // A native plugin is unloaded and loaded by a command that runs inside of its own detour. This crashed when its library
 // was removed from memory right away.
 static void TestUnloadInside()
@@ -3146,6 +3599,9 @@ int main()
 	TestHiding();
 	TestUnloadInside();
 	TestToggles();
+	TestMouse();
+	TestStillPointer();
+	TestMenuExample();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

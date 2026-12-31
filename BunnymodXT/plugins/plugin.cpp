@@ -27,6 +27,8 @@ namespace Plugins
 			{ "demo_stop", Event::DEMO_STOP },
 			{ "demo_data", Event::DEMO_DATA },
 			{ "labels", Event::LABELS },
+			{ "key", Event::KEY },
+			{ "mouse_lost", Event::MOUSE_LOST },
 		};
 
 		auto it = events.find(name);

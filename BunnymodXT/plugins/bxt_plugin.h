@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 9
+#define BXT_PLUGIN_API_VERSION 10
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -61,6 +61,9 @@ typedef enum bxt_event
 	BXT_EVENT_DEMO_DATA,   /* The playing demo has data from this plugin. See demo_read(). */
 	/* The event below was added in version 8. See draw_labels(). */
 	BXT_EVENT_LABELS,      /* Drawing texts that belong to places in the level, right after BXT_EVENT_HUD. */
+	/* The events below were added in version 10. See mouse_show(). */
+	BXT_EVENT_KEY,         /* A key or mouse button while this plugin shows the pointer. The text is its name. */
+	BXT_EVENT_MOUSE_LOST,  /* The pointer was taken away from this plugin, so close the menu. */
 	BXT_EVENT_COUNT
 } bxt_event;
 
@@ -309,6 +312,33 @@ typedef struct bxt_api
 	 * always called, and the plugin has to check keys_off() there and give all keys to the game.
 	 */
 	void (BXT_CALL *always_get_keys)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 10. */
+
+	/* For BXT_EVENT_HUD. Color is four floats from 0 to 1. */
+	void (BXT_CALL *fill_box)(bxt_plugin* plugin, int x, int y, int width, int height, const float* color);
+	/*
+	 * Shows a mouse pointer for a menu. Until it's hidden, the mouse doesn't turn the player, and the plugin gets
+	 * BXT_EVENT_KEY. Speed is from 0.05 to 20, with 1 as normal. Returns 0 if the pointer can't be shown, for example
+	 * because no level is loaded, the plugin is hidden, or keys_off().
+	 *
+	 * Only one plugin has the pointer. BXT_EVENT_MOUSE_LOST comes at the next frame if another plugin takes it, if the
+	 * player presses Esc and the plugin doesn't keep that key, if the player hides the plugin or turns the keybinds off, or
+	 * if the level ends. While the console is open, the game has the mouse and the keys.
+	 */
+	int (BXT_CALL *mouse_show)(bxt_plugin* plugin, float speed);
+	void (BXT_CALL *mouse_hide)(bxt_plugin* plugin);
+	/* In the same coordinates as draw_text(). Returns 0 if this plugin doesn't show the pointer. */
+	int (BXT_CALL *mouse_position)(bxt_plugin* plugin, int* x, int* y);
+	/*
+	 * For BXT_EVENT_KEY. The names are the ones for the command bind, in lowercase: "a", "mouse1", "mwheelup", "escape".
+	 * key_down() returns 1 if the key is pressed, also when the system repeats it, and 0 if it's released.
+	 *
+	 * keep_key() keeps a pressed key from the game. The game never gets the mouse buttons, the wheel and Esc, and the plugin
+	 * never gets the key for the console.
+	 */
+	int (BXT_CALL *key_down)(bxt_plugin* plugin);
+	void (BXT_CALL *keep_key)(bxt_plugin* plugin);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

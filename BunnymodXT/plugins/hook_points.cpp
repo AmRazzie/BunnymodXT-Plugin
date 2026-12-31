@@ -217,7 +217,7 @@ namespace Plugins
 			&& now == function.before;
 	}
 
-	bool FunctionHooks::Add(const void* owner, void* target, void* detour, void** original)
+	bool FunctionHooks::Add(const void* owner, void* target, void* detour, void** original, bool after_others)
 	{
 		if (!target || !detour || !original)
 			return false;
@@ -242,11 +242,12 @@ namespace Plugins
 
 		// The detour can be called before this returns.
 		*original = next->Address();
-		function.detours.push_back({ owner, detour, original, std::move(next) });
+		const size_t added = after_others ? 0 : function.detours.size();
+		function.detours.insert(function.detours.begin() + added, { owner, detour, original, std::move(next) });
 		Link(target, function);
 		if (!function.original && !Install(target, function)) {
 			*original = target;
-			function.detours.pop_back();
+			function.detours.erase(function.detours.begin() + added);
 			if (function.detours.empty())
 				functions.erase(it);
 			else

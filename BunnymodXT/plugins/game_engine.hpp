@@ -35,6 +35,7 @@ namespace Plugins
 		float CVarFloat(CVar* cvar) override;
 		void CVarSet(CVar* cvar, const std::string& value) override;
 		bool FindCVar(const std::string& name, std::string& value) override;
+		float* CVarNumber(const char* name) override;
 		bool RegisterCommand(const std::string& name) override;
 
 		const char* FindAlias(const std::string& name) override;
@@ -65,11 +66,14 @@ namespace Plugins
 		ScreenInfo Screen() override;
 		int DrawString(int x, int y, const char* text, const Color* color) override;
 		int StringWidth(const char* text) override;
+		void FillBox(int x, int y, int width, int height, const Color& color) override;
 		bool WorldToScreen(const Vec3& point, int& x, int& y) override;
 		void SetRenderMode(RenderMode mode) override;
 		void SetColor(const Color& color) override;
 		void SetLineWidth(float width) override;
 		void DrawVertices(Primitive primitive, const Vec3* vertices, size_t count) override;
+
+		bool MovePointer(int middle_x, int middle_y, int& x, int& y) override;
 
 		bool ReadMemory(uintptr_t address, void* out, size_t size) override;
 		bool Module(const std::string& name, uintptr_t& base, size_t& size) override;
