@@ -24,14 +24,17 @@ namespace Plugins
 		HookPoints::first = this;
 	}
 
-	void HookPoint::Link()
+	void* HookPoint::Link(bool (*skip)(const void* owner))
 	{
 		void* next = bxt;
 		for (const auto& entry : detours) {
+			// The ones that are left out also get it, because they can still be running.
 			*entry.next = next;
-			next = entry.function;
+			if (!skip || !skip(entry.owner))
+				next = entry.function;
 		}
-		detour = detours.empty() ? nullptr : next;
+		detour = filter ? filter : detours.empty() ? nullptr : next;
+		return next;
 	}
 
 	HookPoint* HookPoints::Find(const std::string& name)
@@ -98,6 +101,22 @@ namespace Plugins
 	{
 		const auto point = Find(name);
 		return point ? point->original() : nullptr;
+	}
+
+	bool HookPoints::SetFilter(const std::string& name, void* function)
+	{
+		const auto point = Find(name);
+		if (!point)
+			return false;
+		point->filter = function;
+		point->Link();
+		return true;
+	}
+
+	void* HookPoints::Chain(const std::string& name, bool (*skip)(const void* owner))
+	{
+		const auto point = Find(name);
+		return point ? point->Link(skip) : nullptr;
 	}
 
 	namespace

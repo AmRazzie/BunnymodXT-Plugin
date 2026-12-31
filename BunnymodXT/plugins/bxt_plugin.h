@@ -37,15 +37,15 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 8
+#define BXT_PLUGIN_API_VERSION 9
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
 
 typedef enum bxt_event
 {
-	BXT_EVENT_HUD,    /* Drawing the HUD. */
-	BXT_EVENT_WORLD,  /* Drawing the transparent part of the world. */
+	BXT_EVENT_HUD,    /* Drawing the HUD. Doesn't come while the player has hidden it, see hud_hidden(). */
+	BXT_EVENT_WORLD,  /* Drawing the transparent part of the world. Doesn't come either while the HUD is hidden. */
 	BXT_EVENT_FRAME,  /* Every client frame. */
 	BXT_EVENT_MAP,    /* The server has loaded a map. The text is its name. */
 	BXT_EVENT_TIMER,  /* The BXT timer has changed. The text is "start", "stop" or "reset". */
@@ -287,6 +287,28 @@ typedef struct bxt_api
 	 * drawn, and not from an event.
 	 */
 	void (BXT_CALL *draw_labels)(bxt_plugin* plugin);
+
+	/* The functions below were added in version 9. */
+
+	/*
+	 * Returns 1 while the player has hidden everything that this plugin draws, with bxt_plugins_hud. The plugin doesn't
+	 * get the events for drawing then, and draw_text() and draw_vertices() do nothing. If it also draws in other places,
+	 * such as detours, check this there. Close an open menu, so that it doesn't keep the mouse.
+	 */
+	int (BXT_CALL *hud_hidden)(bxt_plugin* plugin);
+	/*
+	 * Returns 1 while the player has turned off the keybinds of all plugins, with bxt_plugins_keys. Close an open menu
+	 * that needs keys then.
+	 *
+	 * Meanwhile the detours of "engine:Key_Event" and "client:HUD_Key_Event" are only called when a key is released, and
+	 * keys don't run the commands of plugins. Commands that start with a minus still come.
+	 */
+	int (BXT_CALL *keys_off)(bxt_plugin* plugin);
+	/*
+	 * For a plugin that needs its detours of those two functions for something else than its keybinds. After this they are
+	 * always called, and the plugin has to check keys_off() there and give all keys to the game.
+	 */
+	void (BXT_CALL *always_get_keys)(bxt_plugin* plugin);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

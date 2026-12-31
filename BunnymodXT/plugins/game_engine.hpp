@@ -37,6 +37,8 @@ namespace Plugins
 		bool FindCVar(const std::string& name, std::string& value) override;
 		bool RegisterCommand(const std::string& name) override;
 
+		const char* FindAlias(const std::string& name) override;
+
 		int BuildNumber() override;
 		float Time() override;
 		std::string MapName() override;

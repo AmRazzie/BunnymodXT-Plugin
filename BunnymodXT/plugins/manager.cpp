@@ -266,6 +266,10 @@ namespace Plugins
 			converted = true;
 		}
 
+		read_names("hidden_huds", hidden_huds);
+		const auto keys = document.FindMember("keys_off");
+		keys_off = keys != document.MemberEnd() && keys->value.IsBool() && keys->value.GetBool();
+
 		const auto groups = document.FindMember("hidden");
 		if (groups != document.MemberEnd() && groups->value.IsObject())
 			for (size_t i = 0; i < std::size(HIDDEN_GROUPS); ++i) {
@@ -303,6 +307,13 @@ namespace Plugins
 			writer.EndArray();
 		}
 		writer.EndObject();
+		writer.Key("hidden_huds");
+		writer.StartArray();
+		for (const auto& name : hidden_huds)
+			writer.String(name.c_str());
+		writer.EndArray();
+		writer.Key("keys_off");
+		writer.Bool(keys_off);
 		writer.EndObject();
 
 		std::ofstream file(folder / SETTINGS_NAME, std::ios::binary | std::ios::trunc);
@@ -392,6 +403,9 @@ namespace Plugins
 		else if (!any)
 			Print("Plugins are on, but you haven't loaded any. Load one with bxt_plugins_load <name>, or all of them with"
 				" bxt_plugins_load all. bxt_plugins_list shows their names.");
+		// It could be from long ago.
+		if (any)
+			PrintToggles();
 	}
 
 	Manager::Entry* Manager::Find(const std::string& name)
@@ -458,6 +472,7 @@ namespace Plugins
 			entry->plugin = std::make_unique<ScriptPlugin>(*this, info);
 		else
 			entry->plugin = std::make_unique<NativePlugin>(*this, info);
+		entry->plugin->hud_hidden = HudHidden(info.name);
 		auto& added = *entry;
 		entries.push_back(std::move(entry));
 
@@ -918,6 +933,10 @@ namespace Plugins
 		for (auto& entry : entries) {
 			if (entry->failed)
 				continue;
+			// Native plugins can draw without the functions of the API, so they don't get these at all.
+			if (entry->plugin->hud_hidden && entry->plugin->info.type == Type::NATIVE
+				&& (event == Event::HUD || event == Event::LABELS || event == Event::WORLD))
+				continue;
 
 			if (event == Event::WORLD) {
 				// Every plugin starts with the same settings, no matter what the previous one did.
@@ -1196,7 +1215,7 @@ namespace Plugins
 			const auto state = State(info);
 			const auto line = "\n - " + info.name + (info.version.empty() ? "" : " " + info.version);
 			if (Find(info.name) || WillLoad(info.name))
-				loaded += line + (Find(info.name) ? "" : " (" + state + ")");
+				loaded += line + (Find(info.name) ? "" : " (" + state + ")") + (hidden_huds.count(Lower(info.name)) ? " (HUD hidden)" : "");
 			else if (state.compare(0, 10, "not loaded") == 0)
 				not_loaded += line;
 			else
@@ -1211,6 +1230,7 @@ namespace Plugins
 			Print("Loaded Plugins:" + loaded);
 		if (!not_loaded.empty())
 			Print("Unloaded Plugins:" + not_loaded);
+		PrintToggles();
 		PrintConflict();
 		AskToLoad();
 	}
@@ -1229,6 +1249,7 @@ namespace Plugins
 					Print(std::string("  ") + title + ": " + text);
 			};
 			line("State", State(info));
+			line("HUD", HudHidden(info.name) ? "hidden" : "");
 			line("Version", info.version);
 			line("Author", info.author);
 			line("Description", info.description);
@@ -1311,6 +1332,132 @@ namespace Plugins
 		}
 		GroupHidden();
 		SaveSettings(enabled || (!restored && enable_at_start));
+	}
+
+	bool Manager::HudHidden(const std::string& name) const
+	{
+		return hidden_huds.count(ALL) || hidden_huds.count(Lower(name));
+	}
+
+	void Manager::SetHud(const std::string& name, std::optional<bool> show)
+	{
+		// It's easy to forget the name.
+		if (!show && (name == "0" || name == "1")) {
+			SetHud(ALL, name == "1");
+			return;
+		}
+
+		const auto key = Lower(name);
+		const bool all = key == ALL;
+		std::string title = name;
+		if (!all) {
+			const auto found = Scan();
+			const auto info = std::find_if(found.begin(), found.end(), [&](const Info& info) { return Lower(info.name) == key; });
+			if (info != found.end()) {
+				title = info->name;
+			} else if (!hidden_huds.count(key)) {
+				Print("There's no plugin " + name + " in " + folder.u8string());
+				return;
+			}
+		}
+
+		const bool now = show ? *show : hidden_huds.count(key) != 0;
+		if (now)
+			hidden_huds.erase(key);
+		else
+			hidden_huds.insert(key);
+		for (auto& entry : entries)
+			entry->plugin->hud_hidden = HudHidden(entry->plugin->info.name);
+		SaveSettings(EnabledNextTime());
+
+		if (!all) {
+			Print("The HUD of " + title + " is " + (now ? "shown" : "hidden")
+				+ (now && hidden_huds.count(ALL) ? " again after bxt_plugins_hud all 1, which shows the HUDs of all plugins." : "."));
+			return;
+		}
+		std::string still;
+		if (now)
+			for (const auto& other : hidden_huds)
+				still += (still.empty() ? "" : ", ") + other;
+		Print(std::string("The HUDs of all plugins are ") + (now ? "shown" : "hidden")
+			+ (still.empty() ? "." : ", except for the ones that you have hidden by name: " + still + "."));
+	}
+
+	void Manager::SetKeys(std::optional<bool> on)
+	{
+		keys_off = on ? !*on : !keys_off;
+		SaveSettings(EnabledNextTime());
+		Print(keys_off ? "The keybinds of all plugins are off. Turn them on with bxt_plugins_keys 1." : "The keybinds of all plugins are on.");
+	}
+
+	void Manager::PrintHiddenHuds()
+	{
+		std::string names;
+		for (const auto& name : hidden_huds)
+			if (name != ALL)
+				names += "\n - " + name;
+		if (hidden_huds.count(ALL))
+			Print("The HUDs of all plugins are hidden. Show them with bxt_plugins_hud all 1.");
+		if (!names.empty())
+			Print("Hidden HUDs:" + names);
+		else if (!hidden_huds.count(ALL))
+			Print("No HUDs are hidden.");
+	}
+
+	void Manager::PrintToggles()
+	{
+		if (hidden_huds.count(ALL))
+			Print("The HUDs of all plugins are hidden. Show them with bxt_plugins_hud all 1.");
+		if (keys_off)
+			Print("The keybinds of all plugins are off. Turn them on with bxt_plugins_keys 1.");
+	}
+
+	std::string Manager::WithoutPlugins(const std::string& text, int depth) const
+	{
+		// Aliases can run themselves.
+		constexpr int MAX_DEPTH = 8;
+		std::string result;
+		for (size_t start = 0; start < text.size();) {
+			// The same way as the engine finds the end of a command.
+			bool quoted = false;
+			size_t end = start;
+			for (; end < text.size() && text[end] != '\n' && (quoted || text[end] != ';'); ++end)
+				if (text[end] == '"')
+					quoted = !quoted;
+			const auto command = text.substr(start, end - start);
+			const auto separator = end < text.size() ? text.substr(end, 1) : "";
+			start = end + 1;
+
+			std::string name;
+			auto letter = std::find_if(command.begin(), command.end(), [](unsigned char c) { return c > ' '; });
+			const bool in_quotes = letter != command.end() && *letter == '"';
+			for (letter += in_quotes; letter != command.end() && (in_quotes ? *letter != '"' : static_cast<unsigned char>(*letter) > ' ' && *letter != '"'); ++letter)
+				name += *letter;
+
+			// Something that started before the keybinds were turned off has to end when the key is released.
+			const auto owner = names.find(Lower(name));
+			if (name.empty() || name[0] == '-') {
+				result += command + separator;
+				continue;
+			}
+			if (owner != names.end() && owner->second)
+				continue;
+
+			const auto alias = depth < MAX_DEPTH ? engine.FindAlias(name) : nullptr;
+			if (alias) {
+				const std::string before = alias;
+				auto after = WithoutPlugins(before, depth + 1);
+				if (after != before) {
+					while (!after.empty() && (after.back() == '\n' || after.back() == ';'))
+						after.pop_back();
+					if (!after.empty())
+						result += after + separator;
+					continue;
+				}
+			}
+			result += command + separator;
+		}
+		return result;
 	}
 
 	void Manager::PrintHidden()

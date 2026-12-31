@@ -37,13 +37,15 @@ namespace Plugins
 			void** next; // Where the plugin keeps the function to call after its own.
 		};
 
-		void Link();
+		// Leaves out the plugins that skip returns true for, until it's called again.
+		void* Link(bool (*skip)(const void* owner) = nullptr);
 
 		const char* const class_name;
 		const char* const name;
 		void* const bxt; // Runs Bunnymod XT's code, and the game's function from there.
 		void* (*const original)(); // The game's function, or nullptr if it wasn't found.
 		std::vector<Detour> detours; // From the last one that is called to the first one.
+		void* filter = nullptr; // Is called instead of the detours, also when there are none.
 		HookPoint* const next_point;
 	};
 
@@ -58,6 +60,11 @@ namespace Plugins
 		// The game's function without Bunnymod XT's code, or nullptr if this version of the game doesn't have it or its
 		// library isn't loaded yet.
 		static void* Original(const std::string& name);
+		// Makes all calls go to this function first, and it calls the plugins with Chain().
+		static bool SetFilter(const std::string& name, void* function);
+		// The first detour, or Bunnymod XT's code if there are none. Leaves out the plugins that skip returns true for.
+		// Get it for every call, because it changes the order in which the detours call each other.
+		static void* Chain(const std::string& name, bool (*skip)(const void* owner));
 
 	private:
 		friend class HookPoint;

@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 8;
+	constexpr int API_VERSION = 9;
 
 	enum class Event
 	{
@@ -77,6 +77,8 @@ namespace Plugins
 		const Info info;
 		// Of all files loaded by the plugin.
 		uint64_t hash;
+		// Nothing that the plugin draws is shown. Set by the manager.
+		bool hud_hidden = false;
 
 	protected:
 		void AddToHash(const std::string& contents);

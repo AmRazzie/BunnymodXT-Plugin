@@ -681,7 +681,21 @@ namespace Plugins
 			return 1;
 		}
 
-		// Drawing.
+		// Drawing. When the player has hidden it, the plugin gets the same events and results, but nothing is shown. Its
+		// events can do more than drawing.
+
+		static int DrawString(ScriptPlugin& self, int x, int y, const char* text, const Color* color)
+		{
+			auto& engine = self.Engine();
+			return self.hud_hidden ? x + engine.StringWidth(text) : engine.DrawString(x, y, text, color);
+		}
+
+		static void DrawVertices(lua_State* L, Primitive primitive, const Vec3* vertices, size_t count)
+		{
+			auto& engine = World(L);
+			if (!Self(L).hud_hidden)
+				engine.DrawVertices(primitive, vertices, count);
+		}
 
 		static int ToScreen(lua_State* L)
 		{
@@ -703,7 +717,7 @@ namespace Plugins
 				const auto end = std::strchr(text, '\n');
 				line.assign(text, end ? end - text : std::strlen(text));
 				if (!line.empty())
-					right = std::max(right, self.Engine().DrawString(x, y, line.c_str(), color));
+					right = std::max(right, DrawString(self, x, y, line.c_str(), color));
 				if (!end)
 					return right;
 				text = end + 1;
@@ -753,7 +767,7 @@ namespace Plugins
 				if (!text)
 					luaL_error(L, "line %d isn't a string", i + 1);
 				if (text[0])
-					right = std::max(right, engine.DrawString(x, y + (i % max_lines) * line_height, text, nullptr));
+					right = std::max(right, DrawString(Self(L), x, y + (i % max_lines) * line_height, text, nullptr));
 				lua_pop(L, 1);
 			}
 			return 0;
@@ -817,14 +831,14 @@ namespace Plugins
 		static int WorldLine(lua_State* L)
 		{
 			const Vec3 vertices[] = { CheckVector(L, 2), CheckVector(L, 3) };
-			World(L).DrawVertices(Primitive::LINES, vertices, 2);
+			DrawVertices(L, Primitive::LINES, vertices, 2);
 			return 0;
 		}
 
 		// Accepts an array of vectors, or a buffer with 32-bit floats.
 		static int DrawMany(lua_State* L, Primitive primitive, size_t group)
 		{
-			auto& engine = World(L);
+			World(L); // Checks that it's the right event, also when there's nothing to draw.
 			auto& vertices = Self(L).vertices;
 			vertices.clear();
 
@@ -849,7 +863,7 @@ namespace Plugins
 
 			vertices.resize(vertices.size() / group * group);
 			if (!vertices.empty())
-				engine.DrawVertices(primitive, vertices.data(), vertices.size());
+				DrawVertices(L, primitive, vertices.data(), vertices.size());
 			return 0;
 		}
 
@@ -880,7 +894,7 @@ namespace Plugins
 			Vec3 vertices[std::size(corners)];
 			for (size_t i = 0; i < std::size(corners); ++i)
 				vertices[i] = Corner(a, b, corners[i]);
-			World(L).DrawVertices(Primitive::QUADS, vertices, std::size(corners));
+			DrawVertices(L, Primitive::QUADS, vertices, std::size(corners));
 			return 0;
 		}
 
@@ -894,7 +908,7 @@ namespace Plugins
 			Vec3 vertices[std::size(corners)];
 			for (size_t i = 0; i < std::size(corners); ++i)
 				vertices[i] = Corner(a, b, corners[i]);
-			World(L).DrawVertices(Primitive::LINES, vertices, std::size(corners));
+			DrawVertices(L, Primitive::LINES, vertices, std::size(corners));
 			return 0;
 		}
 
@@ -905,7 +919,6 @@ namespace Plugins
 			const float half = static_cast<float>(luaL_checknumber(L, 3) / 2);
 			const float height = static_cast<float>(luaL_checknumber(L, 4));
 
-			auto& engine = World(L);
 			const Vec3 corners[] = {
 				{ base.x + half, base.y + half, base.z },
 				{ base.x + half, base.y - half, base.z },
@@ -913,12 +926,12 @@ namespace Plugins
 				{ base.x - half, base.y + half, base.z },
 			};
 			const Vec3 top{ base.x, base.y, base.z + height };
-			engine.DrawVertices(Primitive::QUADS, corners, 4);
+			DrawVertices(L, Primitive::QUADS, corners, 4);
 			const Vec3 sides[] = {
 				top, corners[0], corners[1], top, corners[1], corners[2],
 				top, corners[2], corners[3], top, corners[3], corners[0],
 			};
-			engine.DrawVertices(Primitive::TRIANGLES, sides, std::size(sides));
+			DrawVertices(L, Primitive::TRIANGLES, sides, std::size(sides));
 			return 0;
 		}
 
@@ -948,7 +961,7 @@ namespace Plugins
 					vertices.push_back(point(i + 1, j + 1));
 					vertices.push_back(point(i, j + 1));
 				}
-			World(L).DrawVertices(Primitive::QUADS, vertices.data(), vertices.size());
+			DrawVertices(L, Primitive::QUADS, vertices.data(), vertices.size());
 			return 0;
 		}
 
