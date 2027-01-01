@@ -100,8 +100,9 @@ namespace Plugins
 	public:
 		explicit FunctionHooks(IEngine& engine) : engine(engine) {}
 
-		// Returns false if the function can't be hooked, or the owner already has a detour for it.
-		bool Add(const void* owner, void* target, void* function, void** original);
+		// Returns false if the function can't be hooked, or the owner already has a detour for it. With after_others it's
+		// called after the detours that are already there, right before the game's function.
+		bool Add(const void* owner, void* target, void* function, void** original, bool after_others = false);
 		bool Remove(const void* owner, void* target);
 		void RemoveAll(const void* owner);
 		// Gives back the memory of the removed jumps, for when no removed detour can be running anymore.

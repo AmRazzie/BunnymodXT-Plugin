@@ -27,6 +27,8 @@ namespace Plugins
 	static_assert(static_cast<int>(Event::DEMO_STOP) == BXT_EVENT_DEMO_STOP);
 	static_assert(static_cast<int>(Event::DEMO_DATA) == BXT_EVENT_DEMO_DATA);
 	static_assert(static_cast<int>(Event::LABELS) == BXT_EVENT_LABELS);
+	static_assert(static_cast<int>(Event::KEY) == BXT_EVENT_KEY);
+	static_assert(static_cast<int>(Event::MOUSE_LOST) == BXT_EVENT_MOUSE_LOST);
 	static_assert(static_cast<int>(Event::COUNT) == BXT_EVENT_COUNT);
 	static_assert(static_cast<int>(RenderMode::NORMAL) == BXT_RENDER_NORMAL);
 	static_assert(static_cast<int>(RenderMode::COLOR) == BXT_RENDER_COLOR);
@@ -290,6 +292,41 @@ namespace Plugins
 			if (!Self(plugin).stopped)
 				Self(plugin).manager.AlwaysGetKeys(plugin);
 		}
+
+		static void BXT_CALL FillBox(bxt_plugin* plugin, int x, int y, int width, int height, const float* color)
+		{
+			if (width > 0 && height > 0 && color && !Self(plugin).hud_hidden)
+				Engine(plugin).FillBox(x, y, width, height, { color[0], color[1], color[2], color[3] });
+		}
+
+		static int BXT_CALL MouseShow(bxt_plugin* plugin, float speed)
+		{
+			std::string error;
+			return !Self(plugin).stopped && speed >= MIN_MOUSE_SPEED && speed <= MAX_MOUSE_SPEED
+				&& Self(plugin).manager.GetMouse().Show(Self(plugin), speed, error);
+		}
+
+		static void BXT_CALL MouseHide(bxt_plugin* plugin)
+		{
+			Self(plugin).manager.GetMouse().Hide(Self(plugin));
+		}
+
+		static int BXT_CALL MousePosition(bxt_plugin* plugin, int* x, int* y)
+		{
+			return Self(plugin).manager.GetMouse().Position(Self(plugin), *x, *y);
+		}
+
+		static int BXT_CALL KeyDown(bxt_plugin* plugin)
+		{
+			const auto key = Self(plugin).manager.GetMouse().CurrentKey();
+			return key && key->down;
+		}
+
+		static void BXT_CALL KeepKey(bxt_plugin* plugin)
+		{
+			if (const auto key = Self(plugin).manager.GetMouse().CurrentKey())
+				key->kept = true;
+		}
 	};
 
 	static const bxt_api API = {
@@ -332,6 +369,12 @@ namespace Plugins
 		NativeApi::HudHidden,
 		NativeApi::KeysOff,
 		NativeApi::AlwaysGetKeys,
+		NativeApi::FillBox,
+		NativeApi::MouseShow,
+		NativeApi::MouseHide,
+		NativeApi::MousePosition,
+		NativeApi::KeyDown,
+		NativeApi::KeepKey,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

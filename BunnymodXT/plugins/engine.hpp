@@ -163,6 +163,8 @@ namespace Plugins
 		virtual void CVarSet(CVar* cvar, const std::string& value) = 0;
 		// Reads any variable of the game. Returns false if there isn't one.
 		virtual bool FindCVar(const std::string& name, std::string& value) = 0;
+		// The number of any variable of the game, which can be changed without changing its text. Null if there isn't one.
+		virtual float* CVarNumber(const char* name) = 0;
 
 		// The game doesn't let commands be removed. When the command runs, the engine calls
 		// Manager::OnCommand(). Returns false if the name is taken by a command that doesn't come from a plugin.
@@ -203,11 +205,16 @@ namespace Plugins
 		// Returns the x coordinate where the text ends.
 		virtual int DrawString(int x, int y, const char* text, const Color* color) = 0;
 		virtual int StringWidth(const char* text) = 0;
+		virtual void FillBox(int x, int y, int width, int height, const Color& color) = 0;
 		virtual bool WorldToScreen(const Vec3& point, int& x, int& y) = 0;
 		virtual void SetRenderMode(RenderMode mode) = 0;
 		virtual void SetColor(const Color& color) = 0;
 		virtual void SetLineWidth(float width) = 0;
 		virtual void DrawVertices(Primitive primitive, const Vec3* vertices, size_t count) = 0;
+
+		// Gets how far the system's pointer went since the last call, in pixels, and moves it back to the middle of the
+		// window. Returns false if the player uses another window.
+		virtual bool MovePointer(int middle_x, int middle_y, int& x, int& y) = 0;
 
 		// Returns false instead of crashing if the memory can't be read.
 		virtual bool ReadMemory(uintptr_t address, void* out, size_t size) = 0;

@@ -781,6 +781,22 @@ namespace Plugins
 			return 1;
 		}
 
+		// hud:fill(x, y, width, height, red, green, blue [, alpha])
+		static int HudFill(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			int place[4];
+			for (int i = 0; i < 4; ++i) {
+				const double value = luaL_checknumber(L, 2 + i);
+				// Also makes it a normal number, because dividing by zero in a script isn't an error.
+				place[i] = value == value ? static_cast<int>(std::floor(std::max(std::min(value, 100000.0), -100000.0))) : 0;
+			}
+			const auto color = CheckColor(L, 6);
+			if (place[2] > 0 && place[3] > 0 && !Self(L).hud_hidden)
+				Engine(L).FillBox(place[0], place[1], place[2], place[3], color);
+			return 0;
+		}
+
 		// hud:place(x, y, offset, anchor), the same way as the _offset and _anchor variables of BXT work.
 		static int HudPlace(lua_State* L)
 		{
@@ -965,6 +981,40 @@ namespace Plugins
 			return 0;
 		}
 
+		// The mouse pointer.
+
+		// bxt.mouse.show([speed]). Returns true, or false and the reason.
+		static int MouseShow(lua_State* L)
+		{
+			auto& self = Self(L);
+			const double speed = luaL_optnumber(L, 1, 1);
+			if (!(speed >= MIN_MOUSE_SPEED && speed <= MAX_MOUSE_SPEED))
+				luaL_argerror(L, 1, "the speed must be from 0.05 to 20");
+			std::string error;
+			const bool shown = self.manager.GetMouse().Show(self, static_cast<float>(speed), error);
+			lua_pushboolean(L, shown);
+			if (shown)
+				return 1;
+			lua_pushlstring(L, error.data(), error.size());
+			return 2;
+		}
+
+		static int MouseHide(lua_State* L)
+		{
+			Self(L).manager.GetMouse().Hide(Self(L));
+			return 0;
+		}
+
+		static int MousePosition(lua_State* L)
+		{
+			int x, y;
+			if (!Self(L).manager.GetMouse().Position(Self(L), x, y))
+				return 0;
+			lua_pushinteger(L, x);
+			lua_pushinteger(L, y);
+			return 2;
+		}
+
 		// Demos.
 
 		static int DemoRecording(lua_State* L)
@@ -1106,6 +1156,7 @@ namespace Plugins
 				{ "list", HudList },
 				{ "text_width", HudTextWidth },
 				{ "place", HudPlace },
+				{ "fill", HudFill },
 				{ nullptr, nullptr },
 			};
 			lua_createtable(L, 0, 8);
@@ -1143,6 +1194,12 @@ namespace Plugins
 				{ "recording", DemoRecording },
 				{ "playing", DemoPlaying },
 				{ "write", DemoWrite },
+				{ nullptr, nullptr },
+			};
+			static const luaL_Reg mouse[] = {
+				{ "show", MouseShow },
+				{ "hide", MouseHide },
+				{ "position", MousePosition },
 				{ nullptr, nullptr },
 			};
 			static const luaL_Reg bxt[] = {
@@ -1192,6 +1249,10 @@ namespace Plugins
 			luaL_register(L, nullptr, demo);
 			lua_setreadonly(L, -1, true);
 			lua_setfield(L, -2, "demo");
+			lua_createtable(L, 0, 3);
+			luaL_register(L, nullptr, mouse);
+			lua_setreadonly(L, -1, true);
+			lua_setfield(L, -2, "mouse");
 			lua_setglobal(L, "bxt");
 
 			lua_pushcfunction(L, Print, "print");
@@ -1365,7 +1426,7 @@ namespace Plugins
 
 	bool ScriptPlugin::CallEventHandler(int function, Event event, const char* text, std::string& error)
 	{
-		int arguments = 0;
+		int arguments = 0, results = 0;
 		lua_getref(thread, function);
 		switch (event) {
 		case Event::HUD:
@@ -1390,10 +1451,23 @@ namespace Plugins
 				arguments = 1;
 			}
 			break;
+		case Event::KEY:
+			lua_pushstring(thread, text);
+			lua_pushboolean(thread, manager.GetMouse().CurrentKey()->down);
+			arguments = 2;
+			results = 1;
+			break;
 		default:
 			break;
 		}
-		return Call(arguments, 0, CALL_TIME_LIMIT, error);
+		if (!Call(arguments, results, CALL_TIME_LIMIT, error))
+			return false;
+		if (results) {
+			if (lua_toboolean(thread, -1))
+				manager.GetMouse().CurrentKey()->kept = true;
+			lua_pop(thread, results);
+		}
+		return true;
 	}
 
 	bool ScriptPlugin::OnCommand(int handler, const std::vector<std::string>& args, std::string& error)

@@ -198,6 +198,7 @@ set (HEADER_FILES
 	BunnymodXT/plugins/hook_points.hpp
 	BunnymodXT/plugins/keybinds.hpp
 	BunnymodXT/plugins/manager.hpp
+	BunnymodXT/plugins/mouse.hpp
 	BunnymodXT/plugins/native_plugin.hpp
 	BunnymodXT/plugins/plugin.hpp
 	BunnymodXT/plugins/script_plugin.hpp
@@ -236,6 +237,7 @@ set (SOURCE_FILES
 	BunnymodXT/plugins/hook_points.cpp
 	BunnymodXT/plugins/keybinds.cpp
 	BunnymodXT/plugins/manager.cpp
+	BunnymodXT/plugins/mouse.cpp
 	BunnymodXT/plugins/native_plugin.cpp
 	BunnymodXT/plugins/plugin.cpp
 	BunnymodXT/plugins/script_plugin.cpp

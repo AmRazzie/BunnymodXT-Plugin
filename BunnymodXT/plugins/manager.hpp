@@ -15,6 +15,7 @@
 #include "demo_data.hpp"
 #include "hidden_commands.hpp"
 #include "hook_points.hpp"
+#include "mouse.hpp"
 #include "plugin.hpp"
 
 namespace Plugins
@@ -79,7 +80,7 @@ namespace Plugins
 		void OnCommand(const std::vector<std::string>& args);
 
 		// The game has started its client library, maybe after loading it again.
-		void OnClientInit() { demo_data.OnClientInit(); }
+		void OnClientInit() { demo_data.OnClientInit(); mouse.OnClientInit(); }
 		// A demo has started, or the one that is recorded or played goes on in another level. The plugins are told about it
 		// at the next frame, or before the first data from the demo.
 		void OnDemoStart();
@@ -95,6 +96,8 @@ namespace Plugins
 		CVar* AddCVar(Plugin& plugin, const std::string& name, const std::string& default_value, std::string& error);
 		IEngine& Engine() const { return engine; }
 		FunctionHooks& Hooks() { return hooks; }
+		// The pointer and the keys for the menus of plugins.
+		Mouse& GetMouse() { return mouse; }
 		// Functions that a native plugin offers to the others until it's unloaded. Returns false if the name is taken.
 		bool Offer(const Plugin& plugin, const std::string& name, int version, const void* functions);
 		// Returns null if nothing with this name is offered, or its version is older.
@@ -253,6 +256,7 @@ namespace Plugins
 		bool keys_off = false;
 		std::set<const void*> always_get_keys;
 		DemoData demo_data;
+		Mouse mouse;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;
