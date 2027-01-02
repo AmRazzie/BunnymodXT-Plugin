@@ -5,7 +5,6 @@
 
 namespace Plugins
 {
-	const Color MenuTools::BORDER = { 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 };
 	const Color MenuTools::DIVIDER = { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 };
 	const Color MenuTools::BAD = { 1, 148 / 255.0f, 139 / 255.0f, 1 };
 
@@ -33,8 +32,67 @@ namespace Plugins
 	Color MenuTools::Background() const
 	{
 		auto color = settings.values.background;
-		color.a = 1 - settings.values.transparency / 100.0f;
+		color.a = settings.values.opacity / 100.0f;
 		return color;
+	}
+
+	Canvas::Style MenuTools::Style(bool pinned) const
+	{
+		const auto& look = settings.values;
+		const int main = pinned ? look.pinned_opacity : look.opacity;
+		const auto alpha = [main](int share) {
+			return std::max(std::min(main * share / 100.0f, static_cast<float>(MenuSettings::MAX_OPACITY)), static_cast<float>(MenuSettings::MIN_OPACITY)) / 100;
+		};
+		return { Background(), look.title, alpha(100), alpha(pinned ? look.pinned_header_share : look.header_share),
+			alpha(pinned ? look.pinned_button_share : look.button_share), static_cast<float>(look.corner_roundness) };
+	}
+
+	std::optional<float> MenuTools::Highest(const std::string& without) const
+	{
+		std::optional<float> highest;
+		// The ones of this frame are newer.
+		for (const auto list : { &tops, &last_tops })
+			for (const auto& [name, y] : *list)
+				if (name != without && (list == &tops || !tops.count(name)))
+					highest = highest ? std::min(*highest, y) : y;
+		return highest;
+	}
+
+	float MenuTools::Shift(float bar, const std::string& without) const
+	{
+		const auto highest = Highest(without);
+		return bar > 0 && highest ? std::max(bar + settings.values.top_bar_gap - *highest, 0.0f) : 0.0f;
+	}
+
+	float MenuTools::WithoutBar(const std::string& name, float y, float height, float bar) const
+	{
+		if (bar <= 0)
+			return y;
+		const float gap = static_cast<float>(settings.values.top_bar_gap);
+		// As close to the bar as it goes is the top, so that it goes back there when the bar is hidden.
+		if (y <= bar + gap + 0.5f) {
+			const auto highest = Highest(name);
+			return highest ? std::min(gap, *highest) : gap;
+		}
+		// At the bottom of the screen it stays at the bottom.
+		return y >= Height() - height - 0.5f ? y : y - Shift(bar, name);
+	}
+
+	void MenuTools::Keep(MenuWindow::Place& place, const MenuWindow::Drag& drag, const std::string& name) const
+	{
+		const float height = drag.part == MenuWindow::Part::TITLE ? drag.start.height : place.height;
+		const float room = std::max(Height() - height, 1.0f);
+		const float y = place.y * room;
+		// A click or a change of the size doesn't move it.
+		const float kept = std::abs(y - drag.start.y) < 0.5f ? drag.kept_y : WithoutBar(name, y, height, BarHeight());
+		place.y = std::max(std::min(kept / room, 1.0f), 0.0f);
+	}
+
+	MenuWindow::Snapping MenuTools::Snapping(std::vector<Canvas::Area> others) const
+	{
+		const auto& look = settings.values;
+		return { static_cast<float>(look.grid_size), look.snap ? static_cast<float>(look.snap_distance) : 0.0f,
+			BarHeight() > 0 ? BarHeight() + look.top_bar_gap : 0.0f, std::move(others) };
 	}
 
 	std::shared_ptr<const Atlas> MenuTools::GetAtlas()
@@ -68,16 +126,41 @@ namespace Plugins
 
 	Canvas& MenuTools::Open(const Plugin& plugin)
 	{
+		const auto pin = pins.find(&plugin);
+		if (pin != pins.end())
+			return pin->second.canvas;
 		auto it = drawings.find(&plugin);
 		if (it == drawings.end()) {
 			Update();
 			it = drawings.emplace(&plugin, Start()).first;
+			it->second.canvas.SetStyle(Style(false));
 		}
 		return it->second.canvas;
 	}
 
+	void MenuTools::BeginPin(const Plugin& plugin)
+	{
+		auto drawing = Start();
+		drawing.canvas.SetStyle(Style(true));
+		pins.erase(&plugin);
+		pins.emplace(&plugin, std::move(drawing));
+	}
+
+	std::shared_ptr<MenuTools::Drawing> MenuTools::EndPin(const Plugin& plugin)
+	{
+		const auto it = pins.find(&plugin);
+		if (it == pins.end())
+			return nullptr;
+		auto drawing = std::make_shared<Drawing>(std::move(it->second));
+		pins.erase(it);
+		return drawing;
+	}
+
 	Canvas* MenuTools::Find(const Plugin& plugin)
 	{
+		const auto pin = pins.find(&plugin);
+		if (pin != pins.end())
+			return &pin->second.canvas;
 		const auto it = drawings.find(&plugin);
 		return it != drawings.end() ? &it->second.canvas : nullptr;
 	}
@@ -115,7 +198,7 @@ namespace Plugins
 		}
 		const std::pair<const char*, Color> colors[] = {
 			{ "accent", look.accent }, { "background", tools.Background() }, { "title", look.title }, { "control", look.control }, { "text", look.text },
-			{ "gray_text", look.gray_text }, { "border", MenuTools::BORDER }, { "divider", MenuTools::DIVIDER }, { "error", MenuTools::BAD },
+			{ "gray_text", look.gray_text }, { "border", look.border }, { "divider", MenuTools::DIVIDER }, { "error", MenuTools::BAD },
 		};
 		for (const auto& [known, value] : colors)
 			if (name == known) {

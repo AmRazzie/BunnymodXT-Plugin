@@ -16,7 +16,10 @@ namespace Plugins
 		static constexpr int MIN_SIZE = 75, MAX_SIZE = 300, SIZE_STEP = 25;
 		static constexpr int MIN_TEXT = 10, MAX_TEXT = 20;
 		static constexpr int MIN_ROW = 18, MAX_ROW = 60;
-		static constexpr int MAX_TRANSPARENCY = 95;
+		static constexpr int MIN_OPACITY = 5, MAX_OPACITY = 100; // In percent. 100 is solid.
+		static constexpr int MAX_SHARE = 1000; // Of a menu's opacity, in percent.
+		static constexpr int MAX_ROUNDNESS = 14, MAX_GRID = 64, MAX_SNAP = 32, MAX_START = 4000;
+		static constexpr int MIN_BAR = 24, MAX_BAR = 60, MAX_GAP = 64;
 		static constexpr int MIN_WIDTH = 520, MAX_WIDTH = 2000, MIN_HEIGHT = 360, MAX_HEIGHT = 2000;
 		static constexpr float MIN_SPEED = 0.1f, MAX_SPEED = 10;
 		static constexpr int MIN_CURSOR = 50, MAX_CURSOR = 300, CURSOR_STEP = 25;
@@ -24,7 +27,18 @@ namespace Plugins
 		int size = 0; // In percent. 0 is the one that fits the window, see MenuScale().
 		int text_size = 13;
 		int row_height = 26; // See RowHeight().
-		int transparency = 4; // In percent.
+		int opacity = 96; // In percent. The lower, the more of the game shows through.
+		int pinned_opacity = 96;
+		// How solid headers and buttons are, in percent of the opacity of the menu they are in.
+		int header_share = 100, button_share = 100, pinned_header_share = 100, pinned_button_share = 100;
+		int corner_roundness = 7; // Of windows. Buttons are a bit less round.
+		int grid_size = 0; // Dragged menus stay on this grid. 0 is no grid.
+		int snap = 1, snap_distance = 8; // Dragged menus stick to the edges of the screen and of each other.
+		// Where menus are until the player moves them. Full menus from the top left, and pinned ones from the top right.
+		int menu_start_x = 8, menu_start_y = 8, pin_start_x = 8, pin_start_y = 8;
+		int top_bar = 1, top_bar_height = 30;
+		int top_bar_opacity = -1; // -1 is the same as the menus.
+		int top_bar_gap = 8; // The least room between the bar and menus.
 		float cursor_speed = 1;
 		int cursor_size = 100; // In percent, of the size that fits the window.
 
@@ -34,9 +48,11 @@ namespace Plugins
 		Color control = { 48 / 255.0f, 52 / 255.0f, 58 / 255.0f, 1 };
 		Color text = { 244 / 255.0f, 244 / 255.0f, 242 / 255.0f, 1 };
 		Color gray_text = { 190 / 255.0f, 196 / 255.0f, 203 / 255.0f, 1 };
+		Color border = { 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 };
 
 		// Where the Plugins menu is, as a part of the free room: 0 is at the left or the top, and 1 at the right or the bottom.
-		float x = 0.03f, y = 0.15f;
+		// -1 is the start of all menus.
+		float x = -1, y = -1;
 		int width = 650, height = 514; // For a size of 100%. It's never bigger than the screen.
 
 		// High enough for the text.

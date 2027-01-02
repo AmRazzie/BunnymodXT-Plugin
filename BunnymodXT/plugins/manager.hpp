@@ -15,6 +15,7 @@
 #include "demo_data.hpp"
 #include "hidden_commands.hpp"
 #include "hook_points.hpp"
+#include "menu_pins.hpp"
 #include "menu_tools.hpp"
 #include "menu_window.hpp"
 #include "mouse.hpp"
@@ -116,6 +117,9 @@ namespace Plugins
 		// Closes the menu of this plugin, like the cross of its window does.
 		void CloseMenu(const Plugin& plugin);
 		MenuWindows& GetMenuWindows() { return *menu_windows; }
+		MenuPins& GetMenuPins() { return *menu_pins; }
+		// Puts all menus back where menus start, also the pinned ones. Sizes and what is pinned stay.
+		void ResetMenuPlaces();
 		// Closes all menus but this one's, which can be null.
 		void CloseMenus(const Plugin* keep);
 		// The plugin whose menu is open, or null.
@@ -313,6 +317,7 @@ namespace Plugins
 		std::unique_ptr<PluginsMenu> menu;
 		std::unique_ptr<MenuBar> menu_bar;
 		std::unique_ptr<MenuWindows> menu_windows;
+		std::unique_ptr<MenuPins> menu_pins;
 		int changes = 0;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.

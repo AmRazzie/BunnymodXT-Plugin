@@ -19,7 +19,7 @@ namespace Plugins
 		bar = list = {};
 		const auto current = manager.CurrentMenu();
 		const auto screen = manager.Engine().Screen();
-		if (!current || screen.width <= 0 || screen.height <= 0) {
+		if (!current || !manager.GetMenuTools().settings.values.top_bar || screen.width <= 0 || screen.height <= 0) {
 			more = false;
 			return;
 		}
@@ -38,7 +38,8 @@ namespace Plugins
 			pointer_y = y / scale;
 		}
 
-		const Color back = { 13 / 255.0f, 14 / 255.0f, 17 / 255.0f, tools.Background().a };
+		const float alpha = look.top_bar_opacity < 0 ? tools.Background().a : std::max(look.top_bar_opacity, static_cast<int>(MenuSettings::MIN_OPACITY)) / 100.0f;
+		const Color back = { 13 / 255.0f, 14 / 255.0f, 17 / 255.0f, alpha };
 		const Color chosen = { back.r + (look.accent.r - back.r) * 0.2f, back.g + (look.accent.g - back.g) * 0.2f,
 			back.b + (look.accent.b - back.b) * 0.2f, 1 };
 		constexpr float PAD = 12, EDGE = 6;
@@ -110,7 +111,7 @@ namespace Plugins
 				canvas.Fill(list, back);
 				for (size_t i = shown; i < items.size(); ++i)
 					tab({ list.x, list.y + row * (i - shown), list.width, row }, items[i].title, items[i].plugin == current, Target::Kind::MENU, items[i]);
-				canvas.Border(list, MenuTools::BORDER);
+				canvas.Border(list, look.border);
 			}
 		}
 		tools.Show(drawing);

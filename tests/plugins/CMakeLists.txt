@@ -40,6 +40,7 @@ add_executable (plugin-tests EXCLUDE_FROM_ALL
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/keybinds.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/manager.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/menu_bar.cpp"
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/menu_pins.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/menu_settings.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/menu_tools.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/menu_window.cpp"

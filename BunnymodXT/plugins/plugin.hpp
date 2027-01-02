@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 13;
+	constexpr int API_VERSION = 14;
 
 	enum class Event
 	{
@@ -84,6 +84,8 @@ namespace Plugins
 		uint64_t hash;
 		// Nothing that the plugin draws is shown. Set by the manager.
 		bool hud_hidden = false;
+		// The plugin has hidden its pinned menus for now, see MenuPins::Visible().
+		bool pins_hidden = false;
 		// It's the plugin system's own menu, which always works.
 		bool built_in = false;
 

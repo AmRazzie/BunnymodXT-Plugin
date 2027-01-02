@@ -55,6 +55,7 @@ namespace Plugins
 		, menu(std::make_unique<PluginsMenu>(*this))
 		, menu_bar(std::make_unique<MenuBar>(*this))
 		, menu_windows(std::make_unique<MenuWindows>(*this, this->folder / "windows.json"))
+		, menu_pins(std::make_unique<MenuPins>(*this, this->folder / "pins.json"))
 	{
 		// Pins of one plugin can't take the pointer away from the menu of another one.
 		mouse.may_take = [this](const Plugin& plugin, const Plugin& owner, std::string& error) {
@@ -65,7 +66,7 @@ namespace Plugins
 			error = "the menu of another plugin has the pointer";
 			return false;
 		};
-		mouse.intercept = [this](int code) { return menu_bar->TakeClick(code) || menu_windows->TakeClick(code); };
+		mouse.intercept = [this](int code) { return menu_bar->TakeClick(code) || menu_pins->TakeClick(code) || menu_windows->TakeClick(code); };
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
 			if (plugin == &menu->Owner()) {
@@ -591,6 +592,7 @@ namespace Plugins
 		mouse.Forget(*entry.plugin);
 		menu_tools.Close(*entry.plugin, false);
 		menu_windows->Forget(*entry.plugin);
+		menu_pins->Forget(*entry.plugin);
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
 		if (entry.plugin->Stop()) {
@@ -1029,9 +1031,20 @@ namespace Plugins
 	void Manager::DrawOverlay()
 	{
 		menu->Draw();
+		menu_pins->Draw();
 		menu_bar->Draw();
 		mouse.Draw(menu_tools.settings.values.cursor_size);
 		menu_windows->EndFrame();
+		menu_pins->EndFrame();
+		menu_tools.EndFrame();
+	}
+
+	void Manager::ResetMenuPlaces()
+	{
+		menu_windows->ResetPlaces();
+		menu_pins->ResetPlaces();
+		menu_tools.settings.values.x = menu_tools.settings.values.y = -1;
+		menu_tools.settings.Save();
 	}
 
 	void Manager::DrawLabels()
@@ -1086,6 +1099,9 @@ namespace Plugins
 			std::string error;
 			const Timer timer(*this, seconds);
 			const bool ok = entry->plugin->OnEvent(event, text, error) && !new_conflict;
+			// What's left if the plugin has forgotten the end of a pinned menu.
+			if (event == Event::HUD || event == Event::LABELS)
+				menu_pins->End(*entry->plugin);
 			if (event == Event::HUD || event == Event::LABELS)
 				menu_tools.Close(*entry->plugin, ok && !entry->plugin->hud_hidden);
 			if (!ok) {

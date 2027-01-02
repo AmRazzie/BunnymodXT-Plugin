@@ -108,12 +108,36 @@ local function draw_slider(row, name, variable, min, max)
 	end)
 end
 
+-- A pinned menu stays on the screen also without the menu. The plugin system draws its header, moves it and remembers
+-- where it is, and you only draw what's inside. It's clicked while a pointer is shown, also the one of another plugin.
+local function draw_pinned()
+	local pin = menu.pin({ name = "bars", title = "Bars", width = 150, height = 32 })
+	if not pin then
+		return -- It isn't pinned.
+	end
+	local function button(number, name, variable)
+		local left, top, width, height = pin.x + 6 + (number - 1) * 72, pin.y + 5, 66, 22
+		local on = variable:bool()
+		menu.fill(left, top, width, height, on and "accent" or "control", 4)
+		menu.text(left, top, width, height, name, on and "#111214" or "text", "small", "middle")
+		-- The pointer and clicks come from menu.pin, not from the "key" event.
+		local over = pin.mouse_x and pin.mouse_x >= left and pin.mouse_x < left + width and pin.mouse_y >= top and pin.mouse_y < top + height
+		if over and pin.clicked == 1 then
+			variable:set(not on)
+		end
+	end
+	button(1, "Speed", show_speed)
+	button(2, "Health", show_health)
+	menu.pin_end()
+end
+
 local function draw_menu()
 	-- The plugin system draws the window, and moves, resizes and closes it, like the Plugins menu. You only draw what's
 	-- inside. To make a design of your own, leave this out and draw the whole window yourself with menu.fill and so on.
 	local height = menu.look().row_height
 	local rows = height * 3 + 8 -- The room that the three rows need.
-	local x, y, width = menu.window({ title = "Menu example", width = 300, height = rows, min_width = 240, min_height = rows, footer = true })
+	local x, y, width, _, title_x, title_y, title_width, title_height = menu.window({ title = "Menu example", width = 300, height = rows,
+		min_width = 240, min_height = rows, footer = true, title_room = 30 })
 	if not x then
 		return
 	end
@@ -128,6 +152,10 @@ local function draw_menu()
 	end
 
 	areas = {}
+	-- A button on the title bar, which pins and unpins.
+	local pinned = menu.pinned("bars")
+	menu.icon(title_x, title_y, title_width, title_height, "pin", pinned and "accent" or "gray_text")
+	add_area(title_x, title_y, title_width, title_height, function() menu.set_pinned("bars", not pinned) end)
 	draw_switch(row(1), "Show speed", show_speed)
 	draw_switch(row(2), "Show health", show_health)
 	draw_slider(row(3), "Bar size", size, MIN_SIZE, MAX_SIZE)
@@ -150,6 +178,7 @@ bxt.on("hud", function(hud)
 	if show_health:bool() then
 		bar(player.health / 100, 0, 200, 0)
 	end
+	draw_pinned()
 	if open then
 		draw_menu()
 	end

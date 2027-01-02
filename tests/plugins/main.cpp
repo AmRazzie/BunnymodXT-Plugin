@@ -16,6 +16,8 @@
 #include "../../BunnymodXT/plugins/engine.hpp"
 #include "../../BunnymodXT/plugins/keybinds.hpp"
 #include "../../BunnymodXT/plugins/manager.hpp"
+#include "../../BunnymodXT/plugins/menu_pins.hpp"
+#include "../../BunnymodXT/plugins/menu_window.hpp"
 #include "../../BunnymodXT/plugins/plugins_menu.hpp"
 
 using namespace Plugins;
@@ -988,7 +990,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 13)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 14)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -3438,6 +3440,8 @@ static void TestMenuExample()
 	auto& engine = game.engine;
 	auto& manager = *game.manager;
 	FakeMouse::Start(engine);
+	// The places below are from a start at 10 and 48, without snapping.
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 48, "snap": 0, "pinned_opacity": 96 })");
 	game.Copy("menu-example");
 	TurnOnAll(manager);
 	const auto toggle = [&] { manager.OnCommand({ "bxt_menu_example" }); };
@@ -3558,13 +3562,217 @@ static void TestMenuExample()
 	manager.Load("menu-example");
 	toggle();
 	CHECK((place() == std::pair{ 0.0f, 120.0f }) && (right_edge() == std::pair{ 240.0f, 278.0f }));
+	// The button on the title bar pins a small menu, which stays when the menu is closed, and one of its buttons.
+	int at_x = 0, at_y = 0;
+	CHECK(manager.GetMouse().Place(at_x, at_y));
+	move(195 - at_x, 134 - at_y);
+	click();
+	frame();
+	frame();
+	CHECK(manager.GetMenuPins().Areas().size() == 1);
+	const auto pin = manager.GetMenuPins().Areas()[0];
+	move(static_cast<int>(pin.x) + 20 - 195, static_cast<int>(pin.y) + 22 + 15 - 134);
+	const auto speed = value("speed");
+	click();
+	frame();
+	CHECK(value("speed") != speed);
 	toggle();
+	frame();
+	frame();
+	CHECK(manager.GetMenuPins().Areas().size() == 1);
 
 	manager.SetKeys(false);
 	engine.console.clear();
 	toggle();
 	CHECK(engine.Has("The menu can't be opened: the keybinds of all plugins are off") && !place());
 	CHECK(manager.GetLoaded().size() == 1);
+}
+
+// Pinned menus, and where menus go.
+static void TestPinnedMenus()
+{
+	using Areas = std::vector<Canvas::Area>;
+	// The bar pushes the ones it would cover down, and the ones below that they would land on.
+	auto pushed = MenuPins::PushedDown(Areas{ { 0, 0, 100, 50 }, { 0, 60, 100, 50 }, { 200, 0, 100, 50 }, { 0, 300, 100, 50 } }, 30, 480);
+	CHECK(pushed[0].y == 30 && pushed[1].y == 90 && pushed[2].y == 30 && pushed[3].y == 330);
+	// One at the bottom stays on the screen, and holds back the one above it.
+	pushed = MenuPins::PushedDown(Areas{ { 0, 370, 100, 50 }, { 0, 430, 100, 50 } }, 30, 480);
+	CHECK(pushed[0].y == 380 && pushed[1].y == 430);
+	pushed = MenuPins::PushedDown(Areas{ { 0, 0, 100, 50 } }, 0, 480);
+	CHECK(pushed[0].y == 0);
+
+	// Dragged menus stick to edges and to each other, or stay on the grid.
+	MenuWindow::Snapping snapping;
+	snapping.distance = 8;
+	snapping.others = { { 100, 100, 50, 50 } };
+	float x = 155, y = 104;
+	MenuWindow::Snap(x, y, 40, 40, 640, 480, snapping);
+	CHECK(x == 150 && y == 100);
+	snapping.distance = 0;
+	snapping.grid = 16;
+	x = 155, y = 104;
+	MenuWindow::Snap(x, y, 40, 40, 640, 480, snapping);
+	CHECK(x == 160 && y == 112);
+
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& mouse = manager.GetMouse();
+	auto& pins = manager.GetMenuPins();
+	FakeMouse::Start(engine);
+	game.Write("test/main.lua", R"(
+		local menu = bxt.menu
+		bxt.command("test_menu", function() menu.open(true) bxt.mouse.show() end)
+		bxt.command("test_pin", function(a, x, y)
+			if x then menu.set_pinned(a, true, tonumber(x), tonumber(y)) else menu.set_pinned(a, true) end
+		end)
+		bxt.command("test_hide", function(a) menu.pins_hidden(a == "1") end)
+		bxt.command("test_get", function(a) print(a, menu.pinned(a)) end)
+		bxt.on("key", function(key, down) print("key", key, down) end)
+		bxt.on("hud", function()
+			for _, name in { "one", "two" } do
+				local pin = menu.pin({ name = name, title = name, width = 100, height = 40 })
+				if pin then
+					menu.fill(pin.x, pin.y, 20, 20, "control")
+					if pin.clicked > 0 then print("clicked", name, pin.clicked) end
+					if pin.wheel ~= 0 then print("wheel", pin.wheel) end
+					menu.pin_end()
+				end
+			end
+		end)
+	)");
+	TurnOnAll(manager);
+	const auto frame = [&] {
+		engine.picture_vertices.clear();
+		game.Hud();
+		manager.DrawOverlay();
+	};
+	const auto place = [&](const std::string& name) {
+		engine.console.clear();
+		manager.OnCommand({ "test_get", name });
+		return engine.console;
+	};
+	CHECK(place("one") == "one nil\n");
+	frame();
+	CHECK(engine.picture_vertices.empty());
+	// They start at the top right, side by side. The header is 22 high.
+	manager.OnCommand({ "test_pin", "one" });
+	frame();
+	manager.OnCommand({ "test_pin", "two" });
+	frame();
+	CHECK(place("one") == "one true 532 8\n" && place("two") == "two true 428 8\n");
+
+	// With the menu open, the bar is at the top. They are closer to it than the gap, so both move down. Their places stay.
+	manager.OnCommand({ "test_menu" });
+	frame();
+	const auto click = [&](int to_x, int to_y, int code = K_MOUSE1) {
+		int now_x = 0, now_y = 0;
+		CHECK(mouse.Place(now_x, now_y));
+		FakeMouse::right = to_x - now_x;
+		FakeMouse::down = to_y - now_y;
+		FakeMouse::Move();
+		frame();
+		engine.console.clear();
+		mouse.TakeKey(code, true);
+		frame();
+		mouse.TakeKey(code, false);
+	};
+	CHECK(place("one") == "one true 532 8\n");
+	// A click inside goes to the pinned menu, and not as a key, and the menu stays open.
+	click(550, 30 + 22 + 10);
+	CHECK(engine.console == "clicked one 1\n" && manager.CurrentMenu());
+	click(450, 60, K_MOUSE2);
+	CHECK(engine.console == "clicked two 2\n");
+	click(450, 60, K_MWHEELUP);
+	CHECK(engine.console.find("wheel 1\n") == 0);
+	// Next to them, keys go on as before.
+	click(100, 300);
+	CHECK(engine.Has("key mouse1 true"));
+
+	// Dragging by the header, to the left edge, where it sticks. The other one stays.
+	click(540, 43); // Moves the pointer to the header, and presses and releases there.
+	CHECK(engine.console.empty());
+	mouse.TakeKey(K_MOUSE1, true);
+	FakeMouse::right = -527;
+	FakeMouse::down = 100;
+	FakeMouse::Move();
+	frame();
+	frame();
+	mouse.TakeKey(K_MOUSE1, false);
+	frame();
+	CHECK(place("one") == "one true 0 108\n" && place("two") == "two true 428 8\n");
+
+	// The pin button unpins it.
+	click(428 + 100 - 11, 30 + 8 + 11);
+	CHECK(place("two") == "two false 428 8\n");
+	frame();
+
+	// Where the plugin puts it, and back to the start.
+	manager.OnCommand({ "test_pin", "two", "200", "300" });
+	frame();
+	CHECK(place("two") == "two true 200 300\n");
+	manager.ResetMenuPlaces();
+	frame();
+	frame();
+	CHECK(place("one") == "one true 532 8\n" && place("two") == "two true 428 8\n");
+
+	// They all move down together if one of them is closer to the bar than the gap, just as far as that one needs.
+	const auto drawn_at = [&](float one, float two) {
+		manager.OnCommand({ "test_pin", "one", "0", std::to_string(static_cast<int>(one)) });
+		manager.OnCommand({ "test_pin", "two", "200", std::to_string(static_cast<int>(two)) });
+		frame();
+		frame();
+		const auto areas = pins.Areas();
+		return areas.size() == 2 ? std::pair{ areas[0].y, areas[1].y } : std::pair{ -1.0f, -1.0f };
+	};
+	CHECK((drawn_at(0, 200) == std::pair{ 38.0f, 238.0f }));
+	CHECK((drawn_at(100, 200) == std::pair{ 100.0f, 200.0f }));
+	// One that is dragged right below the bar goes to the top, and then the others move down too.
+	drawn_at(100, 200);
+	int pointer_x = 0, pointer_y = 0;
+	CHECK(mouse.Place(pointer_x, pointer_y));
+	FakeMouse::right = 20 - pointer_x;
+	FakeMouse::down = 110 - pointer_y;
+	FakeMouse::Move();
+	frame();
+	mouse.TakeKey(K_MOUSE1, true);
+	FakeMouse::right = 0;
+	FakeMouse::down = -90;
+	FakeMouse::Move();
+	frame();
+	frame();
+	mouse.TakeKey(K_MOUSE1, false);
+	frame();
+	frame();
+	CHECK(place("one") == "one true 0 8\n" && place("two") == "two true 200 200\n");
+	CHECK(pins.Areas().size() == 2 && pins.Areas()[0].y == 38 && pins.Areas()[1].y == 230);
+	manager.ResetMenuPlaces();
+	frame();
+	frame();
+	std::ifstream file(game.folder / "pins.json");
+	const std::string saved{ std::istreambuf_iterator<char>(file), {} };
+	CHECK(saved.find("\"test/one\"") != std::string::npos && saved.find("\"pinned\": true") != std::string::npos);
+
+	// The plugin hides its own, but not while it has the pointer.
+	manager.OnCommand({ "test_hide", "1" });
+	frame();
+	CHECK(pins.Areas().size() == 2);
+	mouse.TakeKey(K_ESCAPE, true);
+	mouse.TakeKey(K_ESCAPE, false);
+	manager.Dispatch(Event::FRAME);
+	frame();
+	CHECK(pins.Areas().empty() && engine.picture_vertices.empty());
+	manager.OnCommand({ "test_hide", "0" });
+	frame();
+	CHECK(pins.Areas().size() == 2);
+	// Without a bar, and hidden together with the rest of the plugin.
+	manager.SetHud("test", false);
+	frame();
+	CHECK(pins.Areas().empty() && engine.picture_vertices.empty());
+	manager.SetHud("test", true);
+	manager.Unload("test");
+	frame();
+	CHECK(pins.Areas().empty());
 }
 
 // Buttons of a plugin on the title bar of its window.
@@ -3575,6 +3783,7 @@ static void TestWindowTitle()
 	auto& manager = *game.manager;
 	auto& mouse = manager.GetMouse();
 	FakeMouse::Start(engine);
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 53, "pinned_opacity": 96 })");
 	game.Write("test/main.lua", R"(
 		local menu = bxt.menu
 		bxt.command("test_menu", function() menu.open(true) bxt.mouse.show() end)
@@ -3595,7 +3804,7 @@ static void TestWindowTitle()
 	manager.OnCommand({ "test_menu" });
 	engine.console.clear();
 	frame();
-	// The window starts where the Plugins menu does: at 10 and 53.
+	// The window starts where the Plugins menu does, which is set to 10 and 53 here.
 	CHECK(engine.Has("true 300 100 190 80 28"));
 	const auto click = [&](int x, int y) {
 		int now_x = 0, now_y = 0;
@@ -3667,9 +3876,10 @@ static void TestMenuDrawing()
 		const auto& c = engine.picture_vertices.back().color;
 		return std::array<int, 4>{ c[0], c[1], c[2], c[3] };
 	};
-	CHECK(draw("fill") && color() == (std::array<int, 4>{ 255, 0, 0, 128 }) && engine.picture_vertices[0].x == 10);
+	CHECK(draw("fill") && color() == (std::array<int, 4>{ 255, 0, 0, 64 }) && engine.picture_vertices[0].x == 10);
 	CHECK(draw("background") && color() == (std::array<int, 4>{ 16, 17, 20, 128 }));
-	CHECK(draw("custom") && color() == (std::array<int, 4>{ 0, 255, 0, 128 }));
+	// Boxes of menus are as see-through as the player wants, here half.
+	CHECK(draw("custom") && color() == (std::array<int, 4>{ 0, 255, 0, 64 }));
 	draw("strange");
 	CHECK(draw("clip"));
 	for (const auto& vertex : engine.picture_vertices)
@@ -3958,8 +4168,8 @@ static void TestPluginsMenu()
 	CHECK(menu.IsOpen() && !engine.picture_vertices.empty());
 	CHECK(settings().find("\"size\": 0") != std::string::npos && settings().find("\"accent_color\": \"#FFB01A\"") != std::string::npos);
 
-	// At 1280x720 the window is at 18.9, 30.9, and the rows of the options start at 105 in steps of 26.
-	const float left = 0.03f * (1280 - 650), top = 0.15f * (720 - 514);
+	// At 1280x720 the window is at 8, 38, and the rows of the options start at 105 in steps of 26.
+	const float left = 8, top = 38; // Where all menus start.
 	const float right_x = left + 6 + 204 + 11, rows_y = top + 34 + 34, row = 26;
 	const float switch_x = left + 650 - 6 - 20;
 	const auto option = [&](int i) { return rows_y + row * i + row / 2; };
@@ -4012,6 +4222,27 @@ static void TestPluginsMenu()
 	const auto pictures = engine.picture_versions.size();
 	user.Drag(slider, option(5), slider + slider_width * 2 / 5, option(5));
 	CHECK(engine.picture_versions.size() == pictures + 1 && settings().find("\"size\": 150") != std::string::npos);
+	// Every setting is in the file, in a section. A file from before the sections gets them, and keeps its values.
+	const auto count = [](const std::string& text, const std::string& part) {
+		int found = 0;
+		for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1))
+			++found;
+		return found;
+	};
+	CHECK(count(settings(), "// ---- ") == 7 && count(settings(), "\n\t\"") == 34);
+	CHECK(settings().find("// ---- Full menus ----") < settings().find("\"button_share\""));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+	game.Write("menus.json", "// How the menus of the plugin system look.\n{ \"size\": 150, \"transparency\": 50, \"pinned_transparency\": 19, \"button_share\": 40, \"top_bar_transparency\": 30 }");
+	user.Frame();
+	CHECK(count(settings(), "// ---- ") == 7 && settings().find("\"size\": 150") != std::string::npos
+		&& settings().find("\"pinned_opacity\": 81") != std::string::npos);
+	// Transparency from before the sliders were turned around becomes opacity, and everything looks the same: buttons
+	// that were 20 percent see-through on a background of 50 are now 160 percent as solid as it.
+	CHECK(settings().find("\"opacity\": 50,") != std::string::npos && settings().find("\"button_share\": 160") != std::string::npos
+		&& settings().find("\"header_share\": 100") != std::string::npos && settings().find("\"top_bar_opacity\": 70") != std::string::npos
+		&& settings().find("transparency\":") == std::string::npos);
+	engine.console.clear();
+
 	// The player changes the file.
 	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
 	game.Write("menus.json", "{ \"size\": 110, \"text_size\": 12, \"row_height\": \"tall\", \"accent_color\": \"#00FF00\", }");
@@ -4073,13 +4304,13 @@ static void TestPluginsMenu()
 	menu.Toggle(false);
 	game.Write("menus.json", "{}");
 
-	// Choosing the key of the menu, which is row 11 of the options.
+	// Choosing the key of the menu, which is row 12 of the options.
 	menu.Toggle(true);
 	user.Frame();
 	user.Click(left + 40, plugin_y(0));
 	user.Ran();
 	const auto choose = [&](int code) {
-		user.Click(left + 650 - 60, option(11));
+		user.Click(left + 650 - 60, option(12));
 		user.Key(code);
 		user.Frame();
 		return user.Ran();
@@ -4358,6 +4589,7 @@ int main()
 	TestStillPointer();
 	TestMenuExample();
 	TestWindowTitle();
+	TestPinnedMenus();
 	TestMenuDrawing();
 	TestCanvas();
 	TestPluginsMenu();

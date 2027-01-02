@@ -24,7 +24,7 @@ namespace Plugins
 	namespace
 	{
 		// The sizes of round corners in the menus.
-		constexpr float RADII[] = { 4, 7, 8 };
+		constexpr int MAX_RADIUS = 16;
 		// The sizes of the knobs of switches and sliders.
 		constexpr float CIRCLES[] = { 10, 14 };
 		constexpr float ICON_SIZE = 16;
@@ -191,9 +191,10 @@ namespace Plugins
 		// The pixels at the edge are left out, so that nothing else can be mixed into it.
 		white = { white.x + 1, white.y + 1, 2, 2 };
 
-		for (const float radius : RADII)
+		for (int radius = 1; radius <= MAX_RADIUS; ++radius)
 			for (const bool border : { false, true })
-				AddCorner(Round(radius * scale), border);
+				if (!Corner(Round(radius * scale), border).width)
+					AddCorner(Round(radius * scale), border);
 		for (const float diameter : CIRCLES)
 			AddCircle(Round(diameter * scale));
 		for (int i = 0; i < static_cast<int>(Icon::COUNT); ++i)
@@ -400,7 +401,39 @@ namespace Plugins
 		Add({ to.right - radius, to.bottom - radius, to.right, to.bottom }, corner, color, HORIZONTAL | VERTICAL);
 	}
 
-	void Canvas::Fill(const Area& area, const Color& color, float round)
+	Color Canvas::Styled(const Color& color, bool header) const
+	{
+		if (!style)
+			return color;
+		const auto same = [&](const Color& other) {
+			return std::abs(color.r - other.r) < 0.002f && std::abs(color.g - other.g) < 0.002f && std::abs(color.b - other.b) < 0.002f;
+		};
+		auto result = color;
+		if (!header && same(style->background)) {
+			// The system's background, and the plugin's when it uses the color of the look.
+			if (std::abs(color.a - style->background.a) < 0.01f)
+				result.a = style->background_alpha;
+		} else {
+			result.a *= header || same(style->title) ? style->header_alpha : style->button_alpha;
+		}
+		return result;
+	}
+
+	float Canvas::Rounded(const Area& area, float round) const
+	{
+		const float most = std::min(area.width, area.height) / 2;
+		// Things that are round at their ends, such as switches, stay like they are.
+		if (!style || round <= 0 || round >= most)
+			return round;
+		return std::min(std::round(round * style->corner / 7), std::floor(most));
+	}
+
+	void Canvas::Fill(const Area& area, const Color& color, float round, bool header)
+	{
+		FillPlain(area, Styled(color, header), Rounded(area, round));
+	}
+
+	void Canvas::FillPlain(const Area& area, const Color& color, float round)
 	{
 		const auto to = ToPixels(area);
 		const int radius = RadiusFor(to, round);
@@ -415,7 +448,7 @@ namespace Plugins
 	void Canvas::Border(const Area& area, const Color& color, float round)
 	{
 		const auto to = ToPixels(area);
-		const int radius = RadiusFor(to, round), width = atlas.BorderWidth();
+		const int radius = RadiusFor(to, Rounded(area, round)), width = atlas.BorderWidth();
 		if (radius)
 			Corners(to, radius, true, color);
 		// Without round corners, the lines at the top and the bottom have the corners.

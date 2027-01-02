@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,7 +100,20 @@ namespace Plugins
 
 		explicit Canvas(const Atlas& atlas) : atlas(atlas) {}
 
-		void Fill(const Area& area, const Color& color, float radius = 0);
+		// How the boxes of a menu look: how see-through each kind is, and how round the corners are. Text, icons and
+		// circles are always as given.
+		struct Style
+		{
+			// Boxes in these colors are backgrounds and headers, and all others are buttons. The background has the
+			// transparency that the look gives it.
+			Color background, title;
+			float background_alpha, header_alpha, button_alpha;
+			float corner; // For corners of 7, which windows have. Smaller ones change with it.
+		};
+		void SetStyle(const Style& new_style) { style = new_style; }
+
+		// header is for a header in a color that isn't the one of titles.
+		void Fill(const Area& area, const Color& color, float radius = 0, bool header = false);
 		// The line is inside of the area.
 		void Border(const Area& area, const Color& color, float radius = 0);
 		// In the middle of the height. Text that doesn't fit gets "..." at its end.
@@ -123,6 +137,9 @@ namespace Plugins
 			int left, top, right, bottom;
 		};
 		Pixels ToPixels(const Area& area) const;
+		Color Styled(const Color& color, bool header) const;
+		float Rounded(const Area& area, float radius) const;
+		void FillPlain(const Area& area, const Color& color, float radius);
 		enum Flip { NONE = 0, HORIZONTAL = 1, VERTICAL = 2 };
 		void Add(Pixels to, const Atlas::Place& from, const Color& color, int flip = NONE);
 		void AddPart(const Pixels& to, const Color& color) { Add(to, atlas.White(), color); }
@@ -133,6 +150,7 @@ namespace Plugins
 		const Atlas& atlas;
 		std::vector<Vertex> vertices;
 		std::vector<Pixels> clips;
+		std::optional<Style> style;
 	};
 
 	// The letters of a text in UTF-8. Bytes that aren't UTF-8 are read as Latin-1, which older names of files have.

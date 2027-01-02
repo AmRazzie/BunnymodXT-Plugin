@@ -374,7 +374,7 @@ namespace Plugins
 			copy(now.control, look.control);
 			copy(now.text, look.text);
 			copy(now.gray_text, look.gray_text);
-			copy(now.border, MenuTools::BORDER);
+			copy(now.border, tools.Border());
 			copy(now.divider, MenuTools::DIVIDER);
 			copy(now.error, MenuTools::BAD);
 			now.top = tools.BarHeight();
@@ -392,6 +392,7 @@ namespace Plugins
 		static int BXT_CALL MenuWindowBegin(bxt_plugin* plugin, const bxt_menu_window* window, bxt_menu_area* inside)
 		{
 			auto& self = Self(plugin);
+			self.manager.GetMenuPins().End(self);
 			// What's left if the plugin has forgotten the end.
 			Tools(plugin).Close(self, !self.hud_hidden);
 			if (self.stopped || !window || !inside)
@@ -425,9 +426,66 @@ namespace Plugins
 			Tools(plugin).Close(self, !self.hud_hidden);
 		}
 
+		static int BXT_CALL PinBegin(bxt_plugin* plugin, const bxt_menu_pin* pin, bxt_menu_pin_state* out, size_t size)
+		{
+			auto& self = Self(plugin);
+			if (self.stopped || !pin || !out)
+				return 0;
+			// The plugin can be made for an older version, with less in it.
+			bxt_menu_pin given = {};
+			std::memcpy(&given, pin, std::min(pin->size, sizeof(given)));
+			PinOptions options;
+			options.name = given.name ? given.name : "";
+			options.title = given.title ? given.title : "";
+			options.width = MenuNumber(given.width);
+			options.height = MenuNumber(given.height);
+			PinState state;
+			if (!self.manager.GetMenuPins().Begin(self, options, state))
+				return 0;
+			const bxt_menu_pin_state now = { state.inside.x, state.inside.y, state.inside.width, state.inside.height,
+				state.x, state.y, state.pointer, state.clicked, state.held, state.wheel };
+			std::memset(out, 0, size);
+			std::memcpy(out, &now, std::min(size, sizeof(now)));
+			return 1;
+		}
+
+		static void BXT_CALL PinEnd(bxt_plugin* plugin)
+		{
+			auto& self = Self(plugin);
+			self.manager.GetMenuPins().End(self);
+		}
+
+		static int BXT_CALL PinGet(bxt_plugin* plugin, const char* name, float* x, float* y)
+		{
+			auto& self = Self(plugin);
+			const std::string pin = name ? name : "";
+			float at_x = -1, at_y = -1;
+			self.manager.GetMenuPins().Place(self, pin, at_x, at_y);
+			if (x)
+				*x = at_x;
+			if (y)
+				*y = at_y;
+			return self.manager.GetMenuPins().Pinned(self, pin);
+		}
+
+		static void BXT_CALL PinSet(bxt_plugin* plugin, const char* name, int pinned, float x, float y)
+		{
+			auto& self = Self(plugin);
+			std::optional<std::pair<float, float>> at;
+			if (x >= 0 && y >= 0)
+				at = { MenuNumber(x), MenuNumber(y) };
+			self.manager.GetMenuPins().Set(self, name ? name : "", pinned != 0, at);
+		}
+
+		static void BXT_CALL PinsHidden(bxt_plugin* plugin, int hidden)
+		{
+			Self(plugin).pins_hidden = hidden != 0;
+		}
+
 		static int BXT_CALL MenuBegin(bxt_plugin* plugin)
 		{
 			auto& self = Self(plugin);
+			self.manager.GetMenuPins().End(self);
 			// What's left if the plugin has forgotten the end.
 			Tools(plugin).Close(self, !self.hud_hidden);
 			if (self.stopped || self.hud_hidden)
@@ -438,6 +496,7 @@ namespace Plugins
 
 		static void BXT_CALL MenuEnd(bxt_plugin* plugin)
 		{
+			Self(plugin).manager.GetMenuPins().End(Self(plugin));
 			Tools(plugin).Close(Self(plugin), !Self(plugin).hud_hidden);
 		}
 
@@ -578,6 +637,11 @@ namespace Plugins
 		NativeApi::MenuOpen,
 		NativeApi::MenuWindowBegin,
 		NativeApi::MenuWindowEnd,
+		NativeApi::PinBegin,
+		NativeApi::PinEnd,
+		NativeApi::PinGet,
+		NativeApi::PinSet,
+		NativeApi::PinsHidden,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)
