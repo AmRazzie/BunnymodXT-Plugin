@@ -24,7 +24,7 @@ namespace Plugins
 	void Restore();
 	// A picture of a menu in the new style, which the player turns on with bxt_plugins_test_panel: 0 is off, 1 has text of
 	// 12 pixels and 2 of 13. Without a number it goes to the next one.
-	void SetTestPanel(std::optional<int> mode);
+	void SetTestPanel(std::optional<int> mode, int percent = 0);
 	void DrawTestPanel();
 	// Unloads everything before the engine goes away.
 	void OnEngineUnload();

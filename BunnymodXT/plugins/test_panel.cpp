@@ -18,7 +18,7 @@ namespace Plugins
 			TEXT = Hex(0xF4F4F2), GRAY = Hex(0xBEC4CB), ACCENT = Hex(0xFFB01A), ON_ACCENT = Hex(0x111214), ACTIVE = Hex(0x382D1B),
 			SELECTED = Hex(0x49371B), CATEGORY = Hex(0x342B1A), CATEGORY_TEXT = Hex(0xFFBE47), BAD = Hex(0xFF948B), SWITCH_OFF = Hex(0x616872);
 		constexpr Color PANEL = Hex(0x101114, 0.96f), PIN = Hex(0x101114, 0.93f);
-		constexpr float ROW = 28;
+		constexpr float ROW = 26;
 
 		class Style
 		{
@@ -143,7 +143,7 @@ namespace Plugins
 			const Font normal = style.normal, bold = style.bold;
 			style.Bar(width);
 
-			const Area panel = { 16, 58, 604, 540 };
+			const Area panel = { 16, 58, 604, 514 };
 			style.Window(panel, "Studio", PANEL, 28);
 			canvas.DrawIcon({ panel.x + panel.width - 26, panel.y, 20, 28 }, Icon::CLOSE, GRAY);
 			float x = panel.x + 6;
@@ -206,18 +206,18 @@ namespace Plugins
 			canvas.Text({ panel.x + 10, bottom + 21, panel.width - 20, 20 }, speed, normal, GRAY);
 			canvas.Border(panel, BORDER, 7);
 
-			style.Pin({ width - 198, 50, 190, 226 }, "Cameras", { { "New camera", "N" }, { "Place last preset", "P" }, { "Control camera", "" },
+			style.Pin({ width - 198, 50, 190, 212 }, "Cameras", { { "New camera", "N" }, { "Place last preset", "P" }, { "Control camera", "" },
 				{ "Remove", "Del" }, { "Lock", "K" }, { "Undo", "Backspace" }, { "Turn with mouse", "T" } });
-			style.Pin({ width - 380, 50, 176, 254 }, "Controls", { { "Freecam", "F" }, { "Switch view", "C" }, { "Camera grid", "" },
+			style.Pin({ width - 380, 50, 176, 238 }, "Controls", { { "Freecam", "F" }, { "Switch view", "C" }, { "Camera grid", "" },
 				{ "Previous camera", "" }, { "Next camera", "X" }, { "Record video", "V" }, { "Hide picture", "H" }, { "Hide HUD", "U" } });
-			const Area demos = { width - 608, 50, 222, 254 };
+			const Area demos = { width - 608, 50, 222, 238 };
 			style.Pin(demos, "Demos", { { "demos", "" }, { "Projectile test", "1:30" }, { "Run 00", "0:42" }, { "Run 01", "0:42" } });
-			canvas.Fill({ demos.x + 8, demos.y + 156, 206, 6 }, CONTROL);
-			canvas.Fill({ demos.x + 8, demos.y + 156, 84, 6 }, ACCENT);
-			canvas.Circle(demos.x + 92, demos.y + 159, 14, ACCENT);
+			canvas.Fill({ demos.x + 8, demos.y + 144, 206, 6 }, CONTROL);
+			canvas.Fill({ demos.x + 8, demos.y + 144, 84, 6 }, ACCENT);
+			canvas.Circle(demos.x + 92, demos.y + 147, 14, ACCENT);
 			constexpr Icon icons[] = { Icon::PREVIOUS, Icon::BACK, Icon::PLAY, Icon::FORWARD, Icon::NEXT, Icon::MINUS, Icon::PAUSE, Icon::PLUS, Icon::FOLDER, Icon::RECORD };
 			for (int i = 0; i < 10; ++i)
-				style.Button({ demos.x + 6 + i % 5 * 42.5f, demos.y + 178 + i / 5 * 32.0f, 40, 28 }, icons[i], icons[i] == Icon::RECORD ? BAD : TEXT);
+				style.Button({ demos.x + 6 + i % 5 * 42.5f, demos.y + 166 + i / 5 * 32.0f, 40, 28 }, icons[i], icons[i] == Icon::RECORD ? BAD : TEXT);
 		}
 	}
 
@@ -229,7 +229,7 @@ namespace Plugins
 		if (screen.width <= 0 || screen.height <= 0)
 			return;
 		const auto seconds = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
-		const float scale = MenuScale(screen.width, screen.height);
+		const float scale = chosen_scale > 0 ? chosen_scale : MenuScale(screen.width, screen.height);
 		if (!atlas || atlas->Scale() != scale) {
 			atlas = std::make_unique<Atlas>(scale);
 			++version;

@@ -140,7 +140,7 @@ namespace Plugins
 		GetManager().Restore();
 	}
 
-	void SetTestPanel(std::optional<int> mode)
+	void SetTestPanel(std::optional<int> mode, int percent)
 	{
 		GetManager(); // Makes the engine.
 		if (!test_panel)
@@ -151,7 +151,13 @@ namespace Plugins
 			engine->Print("Use 0 (off), 1 (text of 12 pixels) or 2 (text of 13 pixels).\n");
 			return;
 		}
+		constexpr int STEP = 25;
+		if (percent && (percent < 100 || percent > 200 || percent % STEP)) {
+			engine->Print("The size of the menus can be 100, 125, 150, 175 or 200.\n");
+			return;
+		}
 		test_panel->mode = static_cast<TestPanel::Mode>(number);
+		test_panel->chosen_scale = percent / 100.0f;
 		if (number && engine->MapName().empty())
 			engine->Print("Load a map to see the test panel.\n");
 	}

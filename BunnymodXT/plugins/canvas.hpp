@@ -81,10 +81,11 @@ namespace Plugins
 		std::array<Place, static_cast<size_t>(Icon::COUNT)> icons;
 	};
 
-	// 1 up to 1280x720, and then in steps of a quarter up to 2, so that text is always drawn in the size it was made for.
+	// 1 in windows smaller than 1600x900, 1.25 up to 2560x1440, and 1.75 in 3840x2160. It's always a step of a quarter, so
+	// that text is drawn in the size it was made for.
 	float MenuScale(int screen_width, int screen_height);
 
-	// Collects what a menu draws. Places and sizes are for a window of 1280x720, and get bigger with the scale.
+	// Collects what a menu draws. Places and sizes are for a scale of 1.
 	class Canvas
 	{
 	public:

@@ -16,6 +16,7 @@ namespace Plugins
 
 		enum class Mode { OFF, SMALL_TEXT, MEDIUM_TEXT };
 		Mode mode = Mode::OFF;
+		float chosen_scale = 0; // 0 is the one from MenuScale().
 		// Called when the HUD is drawn.
 		void Draw();
 

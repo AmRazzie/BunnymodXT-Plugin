@@ -3564,9 +3564,9 @@ static void TestCanvas()
 	CHECK(MenuScale(1280, 720) == 1);
 	CHECK(MenuScale(1360, 768) == 1);
 	CHECK(MenuScale(1600, 900) == 1.25f);
-	CHECK(MenuScale(1920, 1080) == 1.5f);
-	CHECK(MenuScale(2560, 1440) == 2);
-	CHECK(MenuScale(3840, 2160) == 2);
+	CHECK(MenuScale(1920, 1080) == 1.25f);
+	CHECK(MenuScale(2560, 1440) == 1.25f);
+	CHECK(MenuScale(3840, 2160) == 1.75f);
 
 	CHECK((Letters("a\xC3\xA4\xE2\x82\xAC") == std::vector<int>{ 'a', 0xE4, 0x20AC }));
 	CHECK((Letters("\xE4\xE4") == std::vector<int>{ 0xE4, 0xE4 })); // Latin-1.
@@ -3645,6 +3645,9 @@ static void TestTestPanel()
 	panel.mode = TestPanel::Mode::MEDIUM_TEXT;
 	panel.Draw();
 	CHECK(engine.picture_versions.size() == 2);
+	panel.chosen_scale = 1.5f;
+	panel.Draw();
+	CHECK(engine.picture_versions.size() == 3);
 }
 
 // How long the plugins take in a frame of a big map.
