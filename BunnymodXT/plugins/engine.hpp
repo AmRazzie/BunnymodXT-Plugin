@@ -145,6 +145,20 @@ namespace Plugins
 		LINES,
 	};
 
+	// Where a picture is opaque, one byte for each pixel.
+	struct Picture
+	{
+		int width = 0, height = 0;
+		std::vector<uint8_t> alpha;
+	};
+
+	// A corner of a rectangle with a part of a picture. The place in the picture is from 0 to 1.
+	struct Vertex
+	{
+		float x, y, u, v;
+		uint8_t color[4];
+	};
+
 	class CVar;
 
 	class IEngine
@@ -206,6 +220,9 @@ namespace Plugins
 		virtual int DrawString(int x, int y, const char* text, const Color* color) = 0;
 		virtual int StringWidth(const char* text) = 0;
 		virtual void FillBox(int x, int y, int width, int height, const Color& color) = 0;
+		// Draws rectangles on the HUD, with four vertices each. The picture is given to the graphics card again when its
+		// version changes.
+		virtual void DrawPicture(const Picture& picture, int version, const std::vector<Vertex>& vertices) = 0;
 		virtual bool WorldToScreen(const Vec3& point, int& x, int& y) = 0;
 		virtual void SetRenderMode(RenderMode mode) = 0;
 		virtual void SetColor(const Color& color) = 0;

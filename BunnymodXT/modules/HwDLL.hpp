@@ -545,6 +545,7 @@ protected:
 	struct Cmd_BXT_Plugins_Unhide;
 	struct Cmd_BXT_Plugins_HUD;
 	struct Cmd_BXT_Plugins_Keys;
+	struct Cmd_BXT_Plugins_Test_Panel;
 	// [Plugins] Added end.
 	struct Cmd_BXT_CH_CheckPoint_Remove;
 	struct Cmd_BXT_CH_CheckPoint_Remove_After;

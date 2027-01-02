@@ -5901,6 +5901,21 @@ struct HwDLL::Cmd_BXT_Plugins_Keys
 		Plugins::GetManager().SetKeys(on != 0);
 	}
 };
+
+struct HwDLL::Cmd_BXT_Plugins_Test_Panel
+{
+	USAGE("Usage: bxt_plugins_test_panel [0|1|2]\n Shows a picture of a menu in the new style, with text of 12 pixels (1) or 13 pixels (2), or hides it (0).\n Without a number it changes to the next one.\n");
+
+	static void handler()
+	{
+		Plugins::SetTestPanel({});
+	}
+
+	static void handler(int mode)
+	{
+		Plugins::SetTestPanel(mode);
+	}
+};
 // [Plugins] Added end.
 
 void HwDLL::RegisterCVarsAndCommandsIfNeeded()
@@ -6148,6 +6163,7 @@ void HwDLL::RegisterCVarsAndCommandsIfNeeded()
 	wrapper::Add<Cmd_BXT_Plugins_Unhide, Handler<>, Handler<const char*>>("_bxt_plugins_unhide");
 	wrapper::Add<Cmd_BXT_Plugins_HUD, Handler<>, Handler<const char*>, Handler<const char*, int>>("bxt_plugins_hud");
 	wrapper::Add<Cmd_BXT_Plugins_Keys, Handler<>, Handler<int>>("bxt_plugins_keys");
+	wrapper::Add<Cmd_BXT_Plugins_Test_Panel, Handler<>, Handler<int>>("bxt_plugins_test_panel");
 	// [Plugins] Added end.
 }
 

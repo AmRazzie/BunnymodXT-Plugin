@@ -1,6 +1,8 @@
 // [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
 #pragma once
 
+#include <optional>
+
 #include "engine.hpp"
 #include "plugin.hpp"
 
@@ -20,6 +22,10 @@ namespace Plugins
 	// Turns the plugins on if they were on when the game was closed. Called when the engine runs its commands,
 	// so the first time is before the config files.
 	void Restore();
+	// A picture of a menu in the new style, which the player turns on with bxt_plugins_test_panel: 0 is off, 1 has text of
+	// 12 pixels and 2 of 13. Without a number it goes to the next one.
+	void SetTestPanel(std::optional<int> mode);
+	void DrawTestPanel();
 	// Unloads everything before the engine goes away.
 	void OnEngineUnload();
 
@@ -67,6 +73,7 @@ namespace Plugins
 		int DrawString(int x, int y, const char* text, const Color* color) override;
 		int StringWidth(const char* text) override;
 		void FillBox(int x, int y, int width, int height, const Color& color) override;
+		void DrawPicture(const Picture& picture, int version, const std::vector<Vertex>& vertices) override;
 		bool WorldToScreen(const Vec3& point, int& x, int& y) override;
 		void SetRenderMode(RenderMode mode) override;
 		void SetColor(const Color& color) override;

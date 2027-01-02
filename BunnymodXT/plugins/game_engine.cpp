@@ -19,6 +19,7 @@
 #include "game_engine.hpp"
 #include "keybinds.hpp"
 #include "manager.hpp"
+#include "test_panel.hpp"
 
 void* HwDLL::GetPluginVariable(const std::string& name) const
 {
@@ -51,6 +52,7 @@ namespace Plugins
 		// Not deleted on purpose. The destructors of static objects run when the game's libraries are already gone.
 		GameEngine* engine = nullptr;
 		Manager* manager = nullptr;
+		TestPanel* test_panel = nullptr;
 
 		// These run Bunnymod XT's code and the detours of other plugins too, like the detours of native plugins do.
 		void (__cdecl* next_HUD_Init)();
@@ -136,6 +138,28 @@ namespace Plugins
 	void Restore()
 	{
 		GetManager().Restore();
+	}
+
+	void SetTestPanel(std::optional<int> mode)
+	{
+		GetManager(); // Makes the engine.
+		if (!test_panel)
+			test_panel = new TestPanel(*engine);
+		constexpr int MODES = 3;
+		const int number = mode ? *mode : (static_cast<int>(test_panel->mode) + 1) % MODES;
+		if (number < 0 || number >= MODES) {
+			engine->Print("Use 0 (off), 1 (text of 12 pixels) or 2 (text of 13 pixels).\n");
+			return;
+		}
+		test_panel->mode = static_cast<TestPanel::Mode>(number);
+		if (number && engine->MapName().empty())
+			engine->Print("Load a map to see the test panel.\n");
+	}
+
+	void DrawTestPanel()
+	{
+		if (test_panel)
+			test_panel->Draw();
 	}
 
 	void OnEngineUnload()
@@ -596,6 +620,48 @@ namespace Plugins
 		glVertex2i(x + width, y);
 		glVertex2i(x + width, y + height);
 		glVertex2i(x, y + height);
+		glEnd();
+		glPopAttrib();
+	}
+
+	void GameEngine::DrawPicture(const Picture& picture, int version, const std::vector<Vertex>& vertices)
+	{
+		// Old versions of the engine count up the numbers of their textures themselves, so a number from glGenTextures()
+		// could be used again by the game. It never gets to this one.
+		constexpr GLuint TEXTURE = 0x42585450;
+		static int uploaded = 0;
+
+		glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_POLYGON_BIT);
+		// After the resolution is changed, the textures can be gone.
+		const bool missing = !glIsTexture(TEXTURE);
+		glBindTexture(GL_TEXTURE_2D, TEXTURE);
+		if (missing || uploaded != version) {
+			glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+			glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+			glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA8, picture.width, picture.height, 0, GL_ALPHA, GL_UNSIGNED_BYTE, picture.alpha.data());
+			glPopClientAttrib();
+			uploaded = version;
+		}
+
+		glEnable(GL_TEXTURE_2D);
+		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+		glDisable(GL_ALPHA_TEST);
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_CULL_FACE);
+		glDisable(GL_FOG);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glBegin(GL_QUADS);
+		for (const auto& vertex : vertices) {
+			glColor4ubv(vertex.color);
+			glTexCoord2f(vertex.u, vertex.v);
+			glVertex2f(vertex.x, vertex.y);
+		}
 		glEnd();
 		glPopAttrib();
 	}
