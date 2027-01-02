@@ -1,0 +1,66 @@
+// [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
+#pragma once
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+
+#include "engine.hpp"
+
+namespace Plugins
+{
+	// How menus look and behave. The player can change it in the Plugins menu, and in a text file.
+	struct MenuSettings
+	{
+		static constexpr int MIN_SIZE = 100, MAX_SIZE = 200, SIZE_STEP = 25;
+		static constexpr int MIN_ROW = 22, MAX_ROW = 36;
+		static constexpr int MAX_TRANSPARENCY = 80;
+		static constexpr float MIN_SPEED = 0.2f, MAX_SPEED = 4;
+
+		int size = 0; // In percent. 0 is the one that fits the window, see MenuScale().
+		int text_size = 13; // Or 12.
+		int row_height = 26;
+		int transparency = 4; // In percent.
+		float cursor_speed = 1;
+
+		Color accent = { 1, 176 / 255.0f, 26 / 255.0f, 1 };
+		Color background = { 16 / 255.0f, 17 / 255.0f, 20 / 255.0f, 1 };
+		Color title = { 35 / 255.0f, 38 / 255.0f, 43 / 255.0f, 1 };
+		Color control = { 48 / 255.0f, 52 / 255.0f, 58 / 255.0f, 1 };
+		Color text = { 244 / 255.0f, 244 / 255.0f, 242 / 255.0f, 1 };
+		Color gray_text = { 190 / 255.0f, 196 / 255.0f, 203 / 255.0f, 1 };
+
+		// Where the Plugins menu is, as a part of the free room: 0 is at the left or the top, and 1 at the right or the bottom.
+		float x = 0.03f, y = 0.15f;
+
+		bool operator==(const MenuSettings& other) const;
+		bool operator!=(const MenuSettings& other) const { return !(*this == other); }
+	};
+
+	// Keeps the settings in a file. When the player saves the file in another program, they change in the game too.
+	class MenuSettingsFile
+	{
+	public:
+		MenuSettingsFile(IEngine& engine, std::filesystem::path path);
+
+		// Reads the file if it has changed. Makes it if there's none.
+		void Update();
+		// Does nothing if the settings are the same as in the file, or if the file has a mistake that the player has to
+		// find first.
+		void Save();
+
+		MenuSettings values;
+		const std::filesystem::path path;
+
+	private:
+		void Read();
+		bool Changed(); // Since it was read or saved.
+
+		IEngine& engine;
+		MenuSettings saved;
+		bool exists = false, broken = false, save_failed = false;
+		std::filesystem::file_time_type time{};
+		uintmax_t size = 0;
+	};
+}
+// [Plugins] Added end.

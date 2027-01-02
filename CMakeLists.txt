@@ -200,12 +200,13 @@ set (HEADER_FILES
 	BunnymodXT/plugins/hook_points.hpp
 	BunnymodXT/plugins/keybinds.hpp
 	BunnymodXT/plugins/manager.hpp
+	BunnymodXT/plugins/menu_settings.hpp
 	BunnymodXT/plugins/mouse.hpp
 	BunnymodXT/plugins/native_plugin.hpp
 	BunnymodXT/plugins/plugin.hpp
+	BunnymodXT/plugins/plugins_menu.hpp
 	BunnymodXT/plugins/script_plugin.hpp
 	BunnymodXT/plugins/stb_truetype.h
-	BunnymodXT/plugins/test_panel.hpp
 	# [Plugins] Added end.
 	BunnymodXT/git_revision.hpp)
 
@@ -243,11 +244,12 @@ set (SOURCE_FILES
 	BunnymodXT/plugins/hook_points.cpp
 	BunnymodXT/plugins/keybinds.cpp
 	BunnymodXT/plugins/manager.cpp
+	BunnymodXT/plugins/menu_settings.cpp
 	BunnymodXT/plugins/mouse.cpp
 	BunnymodXT/plugins/native_plugin.cpp
 	BunnymodXT/plugins/plugin.cpp
+	BunnymodXT/plugins/plugins_menu.cpp
 	BunnymodXT/plugins/script_plugin.cpp
-	BunnymodXT/plugins/test_panel.cpp
 	# [Plugins] Added end.
 	${CMAKE_CURRENT_BINARY_DIR}/BunnymodXT/git_revision.cpp)
 

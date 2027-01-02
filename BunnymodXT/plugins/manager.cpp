@@ -8,6 +8,7 @@
 #include <rapidjson/stringbuffer.h>
 
 #include "native_plugin.hpp"
+#include "plugins_menu.hpp"
 #include "script_plugin.hpp"
 
 namespace Plugins
@@ -49,9 +50,17 @@ namespace Plugins
 		, hidden(engine, hooks)
 		, demo_data(engine, hooks)
 		, mouse(engine, hooks)
+		, menu(std::make_unique<PluginsMenu>(*this, this->folder))
 	{
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
+			if (plugin == &menu->Owner()) {
+				if (event == Event::KEY)
+					menu->OnKey(text, *mouse.CurrentKey());
+				else
+					menu->Close();
+				return;
+			}
 			for (auto& entry : entries)
 				if (entry->plugin.get() == plugin) {
 					if (!entry->failed)
@@ -297,6 +306,7 @@ namespace Plugins
 
 	void Manager::SaveSettings(bool enable_next_time)
 	{
+		++changes;
 		rapidjson::StringBuffer buffer;
 		rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
 		writer.StartObject();
@@ -463,6 +473,7 @@ namespace Plugins
 
 		Remove(info.name);
 
+		++changes;
 		if (!info.error.empty()) {
 			errors[info.name] = info.error;
 			Print("Plugin " + info.name + " can't be loaded: " + info.error + ".");
@@ -525,6 +536,7 @@ namespace Plugins
 
 	void Manager::UnloadEntry(Entry& entry)
 	{
+		++changes;
 		// Nobody can ask for its functions anymore, but the plugins that already have them can still use them in the
 		// event, to undo what they did with them.
 		for (auto it = offered.begin(); it != offered.end();)
@@ -758,6 +770,7 @@ namespace Plugins
 
 	void Manager::Fail(Entry& entry, const std::string& error)
 	{
+		++changes;
 		entry.failed = true;
 		if (new_conflict) {
 			// The player is asked about it later, when all plugins are loaded.
@@ -930,8 +943,11 @@ namespace Plugins
 				Print("Commands can't be hidden in this version of the game.");
 		}
 
-		if (entries.empty())
+		if (entries.empty()) {
+			if (event == Event::FRAME)
+				mouse.Frame();
 			return;
+		}
 
 		if (event == Event::FRAME) {
 			if (!demo_data.Update())
@@ -1185,6 +1201,7 @@ namespace Plugins
 		hidden.OnEngineUnload();
 		demo_data.OnEngineUnload();
 		mouse.OnEngineUnload();
+		menu->Close();
 		load_all_later = false;
 		load_later.clear();
 		commands.clear();
@@ -1217,6 +1234,31 @@ namespace Plugins
 		if (error != errors.end() && remembered.count(Lower(info.name)))
 			return "error, " + error->second;
 		return "not loaded, load it with bxt_plugins_load " + info.name;
+	}
+
+	std::vector<Manager::Listed> Manager::List() const
+	{
+		std::vector<Listed> list;
+		for (auto& info : Scan()) {
+			const auto name = Lower(info.name);
+			const bool on = remembered.count(name) != 0;
+			const bool loaded = std::any_of(entries.begin(), entries.end(), [&](const auto& entry) { return Lower(entry->plugin->info.name) == name; });
+			const auto error = errors.find(info.name);
+			const auto reason = !info.error.empty() ? info.error : !loaded && error != errors.end() ? error->second : "";
+			list.push_back({ std::move(info), on, loaded, reason });
+		}
+		std::sort(list.begin(), list.end(), [](const Listed& a, const Listed& b) { return Lower(a.info.name) < Lower(b.info.name); });
+		return list;
+	}
+
+	std::vector<Manager::Setting> Manager::Settings(const std::string& name) const
+	{
+		std::vector<Setting> settings;
+		for (const auto& entry : entries)
+			if (entry->plugin->info.name == name)
+				for (const auto& variable : entry->variables)
+					settings.push_back({ variable.first, variable.second.cvar, variable.second.default_value });
+		return settings;
 	}
 
 	void Manager::PrintList()

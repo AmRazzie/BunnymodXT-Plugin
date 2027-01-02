@@ -16,7 +16,7 @@
 #include "../../BunnymodXT/plugins/engine.hpp"
 #include "../../BunnymodXT/plugins/keybinds.hpp"
 #include "../../BunnymodXT/plugins/manager.hpp"
-#include "../../BunnymodXT/plugins/test_panel.hpp"
+#include "../../BunnymodXT/plugins/plugins_menu.hpp"
 
 using namespace Plugins;
 namespace fs = std::filesystem;
@@ -3626,28 +3626,192 @@ static void TestCanvas()
 	}
 }
 
-static void TestTestPanel()
+// Presses a place in the menu, in parts of its size at 100%.
+struct MenuUser
 {
-	FakeEngine engine;
-	TestPanel panel(engine);
-	panel.Draw();
+	Game& game;
+	float scale = 1;
+	void Key(int code) { HwDLL::HOOKED_Key_Event(code, 1); HwDLL::HOOKED_Key_Event(code, 0); }
+	void Frame()
+	{
+		game.manager->Dispatch(Event::FRAME);
+		game.manager->GetMenu().Draw();
+		// The menu asks for commands like the player.
+		for (const auto& line : std::exchange(game.engine.commands_run, {})) {
+			ran += line + "\n";
+			const auto space = line.find(' ');
+			const auto name = line.substr(space + 1);
+			if (line.compare(0, space, "bxt_plugins_load") == 0)
+				game.manager->Load(name);
+			else if (line.compare(0, space, "bxt_plugins_unload") == 0)
+				game.manager->Unload(name);
+			else if (line == "bxt_plugins_enable 0")
+				game.manager->SetEnabled(false);
+			else if (line == "bxt_plugins_enable 1")
+				game.manager->SetEnabled(true);
+			else if (line.compare(0, space, "bxt_plugins_reset") == 0)
+				game.manager->Reset(name);
+		}
+	}
+	void Move(float x, float y)
+	{
+		int now_x = 0, now_y = 0;
+		game.manager->GetMouse().Position(game.manager->GetMenu().Owner(), now_x, now_y);
+		FakeMouse::right = static_cast<int>(std::lround(x * scale - now_x));
+		FakeMouse::down = static_cast<int>(std::lround(y * scale - now_y));
+		FakeMouse::Move();
+		Frame();
+	}
+	void Click(float x, float y) { Move(x, y); Key(K_MOUSE1); Frame(); }
+	void Drag(float x, float y, float to_x, float to_y)
+	{
+		Move(x, y);
+		HwDLL::HOOKED_Key_Event(K_MOUSE1, 1);
+		Move(to_x, to_y);
+		HwDLL::HOOKED_Key_Event(K_MOUSE1, 0);
+		Frame();
+	}
+	std::string Ran() { return std::exchange(ran, ""); }
+	std::string ran;
+};
+
+static void TestPluginsMenu()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& menu = manager.GetMenu();
+	FakeMouse::Start(engine);
+	engine.screen = { 1280, 720, 10 };
+	HookKeys(manager, engine);
+	MenuUser user{ game };
+	game.Write("alpha/main.lua", "bxt.cvar('alpha_speed', '5') bxt.cvar('alpha_name', '') bxt.on('hud', function() end)");
+	game.Write("beta/main.lua", "bxt.cvar('beta_size', '1')");
+	game.Write("broken/main.lua", "error('oops')");
+	const auto settings = [&] {
+		std::string text;
+		ReadFile(game.folder / "menus.json", text);
+		return text;
+	};
+
+	// No level.
+	engine.map.clear();
+	menu.Toggle();
+	CHECK(!menu.IsOpen() && engine.Has("Load a map first."));
+	engine.map = "c1a0";
+
+	// It works while all plugins are off, and while their keybinds are off.
+	manager.SetKeys(false);
+	menu.Toggle();
+	user.Frame();
+	CHECK(menu.IsOpen() && !engine.picture_vertices.empty());
+	CHECK(settings().find("\"size\": 0") != std::string::npos && settings().find("\"accent_color\": \"#FFB01A\"") != std::string::npos);
+
+	// At 1280x720 the window is at 18.9, 30.9, and the rows of the options start at 105 in steps of 26.
+	const float left = 0.03f * (1280 - 650), top = 0.15f * (720 - 514);
+	const float right_x = left + 6 + 204 + 11, rows_y = top + 34 + 34, row = 26;
+	const float switch_x = left + 650 - 6 - 20;
+	const auto option = [&](int i) { return rows_y + row * i + row / 2; };
+	user.Click(switch_x, option(1));
+	CHECK(user.Ran() == "bxt_plugins_enable 1\n" && manager.IsEnabled());
+	const auto plugin_y = [&](int i) { return top + 34 + 28 + row * i + row / 2; };
+	const float plugin_switch = left + 6 + 204 - 20;
+	user.Click(plugin_switch, plugin_y(1));
+	user.Click(plugin_switch, plugin_y(2));
+	user.Click(plugin_switch, plugin_y(3));
+	CHECK(user.Ran() == "bxt_plugins_load alpha\nbxt_plugins_load beta\nbxt_plugins_load broken\n");
+	CHECK(manager.GetLoaded().size() == 2);
+	const auto list = manager.List();
+	CHECK(list.size() == 3 && list[0].loaded && list[0].on && !list[2].loaded && list[2].on && list[2].error.find("oops") != std::string::npos);
+	user.Click(plugin_switch, plugin_y(2));
+	CHECK(user.Ran() == "bxt_plugins_unload beta\n" && manager.GetLoaded().size() == 1);
+
+	// Text of a variable. The plugin has no description, so its settings start below the buttons.
+	user.Click(left + 40, plugin_y(1));
+	const float value_y = top + 34 + 32 + 6 + 28 + 6 + row + row + row / 2, value_x = left + 650 - 60;
+	user.Click(value_x, value_y);
+	for (const int code : { K_BACKSPACE, static_cast<int>('1'), static_cast<int>('2'), static_cast<int>(';'), K_BACKSPACE, static_cast<int>('a'), static_cast<int>('i') })
+		user.Key(code);
+	HwDLL::HOOKED_Key_Event(K_SHIFT, 1);
+	user.Key('b');
+	user.Key('-');
+	HwDLL::HOOKED_Key_Event(K_SHIFT, 0);
+	CHECK(engine.cvars["alpha_speed"] == "5");
+	user.Key(K_ENTER);
+	CHECK(engine.cvars["alpha_speed"] == "12aiB_");
+	user.Frame();
+	user.Click(value_x, value_y);
+	user.Key('x');
+	user.Key(K_ESCAPE);
+	CHECK(engine.cvars["alpha_speed"] == "12aiB_" && menu.IsOpen());
+	// Resetting asks first.
+	user.Frame();
+	user.Click(left + 650 - 60, top + 34 + 32 + 6 + 14);
+	user.Key(K_ESCAPE);
+	user.Frame();
+	CHECK(user.Ran().empty() && menu.IsOpen());
+	user.Click(left + 650 - 60, top + 34 + 32 + 6 + 14);
+	user.Key(K_ENTER);
+	user.Frame();
+	CHECK(user.Ran() == "bxt_plugins_reset alpha\n" && engine.cvars["alpha_speed"] == "5");
+
+	// The size changes when the button is released, and is saved.
+	user.Click(left + 40, plugin_y(0));
+	const float slider = right_x + (650 - 12 - 204 - 11) * 0.46f, slider_width = (650 - 12 - 204 - 11) * 0.28f;
+	const auto pictures = engine.picture_versions.size();
+	user.Drag(slider, option(5), slider + slider_width * 3 / 5, option(5));
+	CHECK(engine.picture_versions.size() == pictures + 1 && settings().find("\"size\": 150") != std::string::npos);
+	// The player changes the file.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+	game.Write("menus.json", "{ \"size\": 110, \"text_size\": 12, \"row_height\": \"tall\", \"accent_color\": \"#00FF00\", }");
+	user.Frame();
+	CHECK(engine.picture_versions.size() == pictures + 2 && engine.Has("The value of row_height"));
+	engine.console.clear();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+	game.Write("menus.json", "{\n\"size\": 125\n\"text_size\": 12 }");
+	user.Frame();
+	CHECK(engine.picture_versions.size() == pictures + 2 && engine.Has("near line 3"));
+	// A file with a mistake isn't replaced.
+	menu.Toggle();
+	CHECK(!menu.IsOpen() && settings().find("125") != std::string::npos);
+	fs::remove(game.folder / "menus.json");
+
+	// The keys that the menu doesn't use are for the game.
+	menu.Toggle(true);
+	user.Frame();
+	auto& hw = HwDLL::GetInstance();
+	hw.bound = { { 'w', "+forward" }, { K_MOUSE1, "+attack" }, { K_ALT, "+strafe" } };
+	const auto key = [&](int code) {
+		hw.queue.clear();
+		user.Key(code);
+		return hw.queue;
+	};
+	CHECK(!key('w').empty() && key(K_MOUSE1).empty() && key(K_ALT).empty());
+	user.Key('i');
+	CHECK(key('w').empty());
+	user.Key(K_ESCAPE);
+	CHECK(menu.IsOpen());
+	user.Key(K_ESCAPE);
+	CHECK(!menu.IsOpen());
+	engine.picture_vertices.clear();
+	user.Frame();
 	CHECK(engine.picture_vertices.empty());
-	panel.mode = TestPanel::Mode::SMALL_TEXT;
-	panel.Draw();
-	CHECK(!engine.picture_vertices.empty());
-	panel.Draw();
-	CHECK(engine.picture_versions.size() == 1);
-	// The picture is made again only if the scale changes.
-	engine.screen = { 1360, 768, 10 };
-	panel.Draw();
-	CHECK(engine.picture_versions.size() == 1);
-	engine.screen = { 2560, 1440, 10 };
-	panel.mode = TestPanel::Mode::MEDIUM_TEXT;
-	panel.Draw();
-	CHECK(engine.picture_versions.size() == 2);
-	panel.chosen_scale = 1.5f;
-	panel.Draw();
-	CHECK(engine.picture_versions.size() == 3);
+
+	// A plugin takes the pointer, and the level ends.
+	game.Write("alpha/main.lua", "bxt.command('alpha_show', function() bxt.mouse.show() end)");
+	manager.SetKeys(true);
+	manager.Load("alpha");
+	menu.Toggle(true);
+	user.Frame();
+	manager.OnCommand({ "alpha_show" });
+	menu.Draw();
+	user.Frame();
+	CHECK(!menu.IsOpen());
+	menu.Toggle(true);
+	CHECK(menu.IsOpen());
+	engine.map.clear();
+	user.Frame();
+	CHECK(!menu.IsOpen());
 }
 
 // How long the plugins take in a frame of a big map.
@@ -3706,7 +3870,7 @@ int main()
 	TestStillPointer();
 	TestMenuExample();
 	TestCanvas();
-	TestTestPanel();
+	TestPluginsMenu();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

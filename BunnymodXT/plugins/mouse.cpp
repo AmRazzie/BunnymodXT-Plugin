@@ -252,7 +252,7 @@ namespace Plugins
 
 	std::string Mouse::Problem(const Plugin& plugin) const
 	{
-		if (keys_off())
+		if (!plugin.built_in && keys_off())
 			return "the keybinds of all plugins are off, turn them on with bxt_plugins_keys 1";
 		if (plugin.hud_hidden)
 			return "the plugin is hidden, show it with bxt_plugins_hud " + plugin.info.name + " 1 or bxt_plugins_hud all 1";
