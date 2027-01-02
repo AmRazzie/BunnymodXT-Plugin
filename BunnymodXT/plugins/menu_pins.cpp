@@ -77,19 +77,18 @@ namespace Plugins
 		const auto before = areas;
 		std::vector<size_t> order(areas.size());
 		std::iota(order.begin(), order.end(), size_t{ 0 });
-		std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return before[a].y < before[b].y; });
+		// From the bottom, so that one that can't go further down holds back the ones above it.
+		std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return before[a].y > before[b].y; });
 		for (size_t i = 0; i < order.size(); ++i) {
 			auto& area = areas[order[i]];
 			const auto& old = before[order[i]];
-			area.y = std::max(area.y, bar);
+			area.y = std::max(std::min(old.y + bar, screen_height - area.height), 0.0f);
 			for (size_t j = 0; j < i; ++j) {
-				const auto& above = areas[order[j]];
-				const auto& old_above = before[order[j]];
-				// Only one that has moved can push it, and not one that it was on top of already.
-				if (above.y > old_above.y && old.y >= old_above.y + old_above.height && Overlap(area, above))
-					area.y = above.y + above.height;
+				const auto& below = areas[order[j]];
+				// Not one that it was on top of already.
+				if (old.y + old.height <= before[order[j]].y && Overlap(area, below))
+					area.y = std::max(below.y - area.height, 0.0f);
 			}
-			area.y = std::max(std::min(area.y, screen_height - area.height), 0.0f);
 		}
 		return areas;
 	}
@@ -185,7 +184,7 @@ namespace Plugins
 		return !plugin.hud_hidden && (!plugin.pins_hidden || manager.GetMouse().Owner() == &plugin);
 	}
 
-	std::vector<Canvas::Area> MenuPins::Others(const std::string& saved_as) const
+	std::vector<Canvas::Area> MenuPins::Others(const std::string& saved_as, bool as_drawn) const
 	{
 		std::vector<Canvas::Area> areas;
 		std::vector<std::string> found;
@@ -194,7 +193,7 @@ namespace Plugins
 			for (const auto& pin : *list)
 				if (pin.saved_as != saved_as && std::find(found.begin(), found.end(), pin.saved_as) == found.end()) {
 					found.push_back(pin.saved_as);
-					areas.push_back(pin.place);
+					areas.push_back(as_drawn ? pin.area : pin.place);
 				}
 		return areas;
 	}
@@ -281,14 +280,14 @@ namespace Plugins
 		if (moving) {
 			if (has_pointer && manager.GetMouse().Held(K_MOUSE1)) {
 				Canvas::Area to = { pointer_x - moved->held_x, pointer_y - moved->held_y, width, height };
-				auto snapping = tools.Snapping(Others(saved_as));
+				auto snapping = tools.Snapping(Others(saved_as, true));
 				const auto windows = manager.GetMenuWindows().Areas();
 				snapping.others.insert(snapping.others.end(), windows.begin(), windows.end());
 				MenuWindow::Snap(to.x, to.y, width, height, screen_width, screen_height, snapping);
 				to = OnScreen(to, screen_width, screen_height);
-				// Right below the bar is the top, so that it goes back there when the bar is hidden.
-				if (bar > 0 && to.y <= bar)
-					to.y = 0;
+				// The place is kept as it is without the bar. At the bottom of the screen it stays at the bottom.
+				if (bar > 0 && to.y < screen_height - height - 0.5f)
+					to.y = std::max(to.y - bar, 0.0f);
 				pin.MoveTo(to, screen_width, screen_height);
 			} else {
 				StopMove();

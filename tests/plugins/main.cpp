@@ -3594,7 +3594,10 @@ static void TestPinnedMenus()
 	using Areas = std::vector<Canvas::Area>;
 	// The bar pushes the ones it would cover down, and the ones below that they would land on.
 	auto pushed = MenuPins::BelowBar(Areas{ { 0, 0, 100, 50 }, { 0, 60, 100, 50 }, { 200, 0, 100, 50 }, { 0, 300, 100, 50 } }, 30, 480);
-	CHECK(pushed[0].y == 30 && pushed[1].y == 80 && pushed[2].y == 30 && pushed[3].y == 300);
+	CHECK(pushed[0].y == 30 && pushed[1].y == 90 && pushed[2].y == 30 && pushed[3].y == 330);
+	// One at the bottom stays on the screen, and holds back the one above it.
+	pushed = MenuPins::BelowBar(Areas{ { 0, 370, 100, 50 }, { 0, 430, 100, 50 } }, 30, 480);
+	CHECK(pushed[0].y == 380 && pushed[1].y == 430);
 	pushed = MenuPins::BelowBar(Areas{ { 0, 0, 100, 50 } }, 0, 480);
 	CHECK(pushed[0].y == 0);
 
@@ -3659,7 +3662,7 @@ static void TestPinnedMenus()
 	frame();
 	CHECK(place("one") == "one true 532 8\n" && place("two") == "two true 428 8\n");
 
-	// With the menu open, the bar is at the top and they are below it. Their places stay.
+	// With the menu open, the bar is at the top and they are as far below it as they were below the top. Their places stay.
 	manager.OnCommand({ "test_menu" });
 	frame();
 	const auto click = [&](int to_x, int to_y, int code = K_MOUSE1) {
@@ -3687,7 +3690,7 @@ static void TestPinnedMenus()
 	CHECK(engine.Has("key mouse1 true"));
 
 	// Dragging by the header, to the left edge, where it sticks. The other one stays.
-	click(540, 35); // Moves the pointer to the header, and presses and releases there.
+	click(540, 43); // Moves the pointer to the header, and presses and releases there.
 	CHECK(engine.console.empty());
 	mouse.TakeKey(K_MOUSE1, true);
 	FakeMouse::right = -527;
@@ -3697,10 +3700,10 @@ static void TestPinnedMenus()
 	frame();
 	mouse.TakeKey(K_MOUSE1, false);
 	frame();
-	CHECK(place("one") == "one true 0 130\n" && place("two") == "two true 428 8\n");
+	CHECK(place("one") == "one true 0 108\n" && place("two") == "two true 428 8\n");
 
 	// The pin button unpins it.
-	click(428 + 100 - 11, 30 + 11);
+	click(428 + 100 - 11, 30 + 8 + 11);
 	CHECK(place("two") == "two false 428 8\n");
 	frame();
 

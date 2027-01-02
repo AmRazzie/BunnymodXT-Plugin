@@ -69,8 +69,8 @@ namespace Plugins
 		// The pinned menus that were shown last, for dragged menus to stick to.
 		std::vector<Canvas::Area> Areas() const;
 
-		// Moves the ones that the bar would cover down, and the ones below that they would land on. bar is 0 if it isn't
-		// shown.
+		// Where they are drawn while the bar is shown: as far from its lower edge as they are from the top of the screen
+		// without it, but never off the screen. bar is 0 if it isn't shown.
 		static std::vector<Canvas::Area> BelowBar(std::vector<Canvas::Area> areas, float bar, float screen_height);
 
 	private:
@@ -114,7 +114,7 @@ namespace Plugins
 		void StopMove();
 		Canvas::Area FreeSpot(const std::string& saved_as, float width, float height) const;
 		// The other pinned menus of this frame and the last one, without this one.
-		std::vector<Canvas::Area> Others(const std::string& saved_as) const;
+		std::vector<Canvas::Area> Others(const std::string& saved_as, bool as_drawn = false) const;
 		// The one on top at this place, from the last frame.
 		const Pin* At(float x, float y) const;
 
