@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 11;
+	constexpr int API_VERSION = 12;
 
 	enum class Event
 	{
@@ -57,6 +57,8 @@ namespace Plugins
 		std::string author;
 		std::string description;
 		std::string menu; // The command that opens its menu, if it has one.
+		std::string title; // The name on the bar above menus, if the folder's name isn't good enough.
+		int api = 0; // The version of the API that plugin.json asks for.
 		std::string error; // Why it can't be loaded.
 	};
 
@@ -84,6 +86,12 @@ namespace Plugins
 		bool hud_hidden = false;
 		// It's the plugin system's own menu, which always works.
 		bool built_in = false;
+
+		// For the menu of the whole plugin, not what's pinned: whether it's open, and whether the plugin tells at all.
+		bool menu_is_open = false;
+		bool says_menu = false;
+		// Whether it tells when its menu opens. Older plugins don't.
+		bool TellsMenu() const { return says_menu || info.api >= 12; }
 
 	protected:
 		void AddToHash(const std::string& contents);

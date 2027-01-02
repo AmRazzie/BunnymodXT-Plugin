@@ -377,9 +377,16 @@ namespace Plugins
 			copy(now.border, MenuTools::BORDER);
 			copy(now.divider, MenuTools::DIVIDER);
 			copy(now.error, MenuTools::BAD);
+			now.top = tools.BarHeight();
 			// The plugin can be made for a newer version, with more in it.
 			std::memset(out, 0, size);
 			std::memcpy(out, &now, std::min(size, sizeof(now)));
+		}
+
+		static int BXT_CALL MenuOpen(bxt_plugin* plugin, int open)
+		{
+			auto& self = Self(plugin);
+			return !self.stopped && self.manager.MenuOpen(self, open != 0);
 		}
 
 		static int BXT_CALL MenuBegin(bxt_plugin* plugin)
@@ -532,6 +539,7 @@ namespace Plugins
 		NativeApi::MenuClip,
 		NativeApi::MenuUnclip,
 		NativeApi::MenuMouse,
+		NativeApi::MenuOpen,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

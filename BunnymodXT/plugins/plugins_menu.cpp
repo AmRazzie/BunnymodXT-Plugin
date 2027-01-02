@@ -101,6 +101,7 @@ namespace Plugins
 		}
 		tools.Update(true);
 		std::string error;
+		manager.MenuOpen(*owner, true);
 		if (!manager.GetMouse().Show(*owner, tools.settings.values.cursor_speed, error)) {
 			engine.Print("The menu can't be opened: " + error + ".\n");
 			return;
@@ -745,12 +746,14 @@ namespace Plugins
 	{
 		auto& look = tools.settings.values;
 		const float TITLE_HEIGHT = 28 + Extra(), FOOTER_HEIGHT = 8 + 2 * (18 + Extra());
-		const float most_width = screen_width - 2 * EDGE, most_height = screen_height - 2 * EDGE;
+		const float bar = tools.BarHeight();
+		const float most_width = screen_width - 2 * EDGE, most_height = screen_height - bar - EDGE;
 		window.width = std::min(static_cast<float>(look.width), most_width);
 		window.height = std::min(static_cast<float>(look.height), most_height);
 		const float room_x = std::max(screen_width - window.width, 1.0f), room_y = std::max(screen_height - window.height, 1.0f);
 		window.x = look.x * room_x;
-		window.y = look.y * room_y;
+		// Below the bar.
+		window.y = std::max(look.y * room_y, bar);
 
 		canvas->Fill(window, tools.Background(), 7);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
@@ -849,7 +852,6 @@ namespace Plugins
 		DrawWindow(screen.width / scale, screen.height / scale);
 		canvas = nullptr;
 		tools.Show(drawing);
-		manager.GetMouse().Draw();
 	}
 }
 // [Plugins] Added end.

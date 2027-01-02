@@ -8,6 +8,7 @@
 #include <rapidjson/stringbuffer.h>
 
 #include "native_plugin.hpp"
+#include "menu_bar.hpp"
 #include "plugins_menu.hpp"
 #include "script_plugin.hpp"
 
@@ -52,7 +53,17 @@ namespace Plugins
 		, mouse(engine, hooks)
 		, menu_tools(engine, this->folder)
 		, menu(std::make_unique<PluginsMenu>(*this))
+		, menu_bar(std::make_unique<MenuBar>(*this))
 	{
+		// Pins of one plugin can't take the pointer away from the menu of another one.
+		mouse.may_take = [this](const Plugin& plugin, const Plugin& owner, std::string& error) {
+			const bool open = &owner == &menu->Owner() ? menu->IsOpen() : owner.menu_is_open;
+			if (!open || plugin.built_in || plugin.menu_is_open || !plugin.TellsMenu())
+				return true;
+			error = "the menu of another plugin has the pointer";
+			return false;
+		};
+		mouse.intercept = [this](int code) { return menu_bar->TakeClick(code); };
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
 			if (plugin == &menu->Owner()) {
@@ -64,6 +75,8 @@ namespace Plugins
 			}
 			for (auto& entry : entries)
 				if (entry->plugin.get() == plugin) {
+					if (event == Event::MOUSE_LOST)
+						entry->plugin->menu_is_open = false;
 					if (!entry->failed)
 						Tell(*entry, event, text);
 					break;
@@ -141,8 +154,11 @@ namespace Plugins
 			info.author = get("author");
 			info.description = get("description");
 			info.menu = get("menu");
+			info.title = get("title");
 
 			const auto api = document.FindMember("api");
+			if (api != document.MemberEnd() && api->value.IsInt())
+				info.api = api->value.GetInt();
 			if (api != document.MemberEnd() && (!api->value.IsInt() || api->value.GetInt() > API_VERSION))
 				info.error = "it needs a newer version of Bunnymod XT";
 		}
@@ -929,6 +945,76 @@ namespace Plugins
 	{
 		if (std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry->failed; }))
 			SweepAndResolve();
+	}
+
+	bool Manager::MenuUsable(const Plugin& plugin) const
+	{
+		return plugin.built_in || (!keys_off && !plugin.hud_hidden && !engine.MapName().empty());
+	}
+
+	bool Manager::MenuOpen(Plugin& plugin, bool open)
+	{
+		plugin.says_menu = true;
+		if (!open) {
+			plugin.menu_is_open = false;
+			return true;
+		}
+		if (!MenuUsable(plugin))
+			return false;
+		mouse.Stay(plugin);
+		CloseMenus(&plugin);
+		plugin.menu_is_open = true;
+		return true;
+	}
+
+	void Manager::CloseMenus(const Plugin* keep)
+	{
+		if (keep != &menu->Owner())
+			menu->Toggle(false);
+		for (auto& entry : entries) {
+			auto& plugin = *entry->plugin;
+			// Older plugins don't tell, so all of them that have a menu are asked to close it.
+			if (&plugin == keep || !(plugin.menu_is_open || mouse.Owner() == &plugin || (!plugin.TellsMenu() && !plugin.info.menu.empty())))
+				continue;
+			plugin.menu_is_open = false;
+			mouse.Close(plugin);
+		}
+	}
+
+	const Plugin* Manager::CurrentMenu() const
+	{
+		if (menu->IsOpen())
+			return &menu->Owner();
+		for (const auto& entry : entries)
+			if (!entry->failed && entry->plugin->menu_is_open && MenuUsable(*entry->plugin))
+				return entry->plugin.get();
+		// For older plugins, the one with the pointer and a menu is it.
+		const auto owner = mouse.Owner();
+		return owner && !owner->TellsMenu() && !owner->info.menu.empty() && MenuUsable(*owner) ? owner : nullptr;
+	}
+
+	std::vector<Manager::MenuItem> Manager::MenuItems() const
+	{
+		std::vector<MenuItem> items = { { &menu->Owner(), "bxt_plugins_menu", "Plugins" } };
+		for (const auto& entry : entries) {
+			const auto& plugin = *entry->plugin;
+			if (!entry->loaded || entry->failed || plugin.info.menu.empty() || !MenuUsable(plugin))
+				continue;
+			auto title = plugin.info.title;
+			if (title.empty()) {
+				title = plugin.info.name;
+				title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
+			}
+			items.push_back({ &plugin, plugin.info.menu, title });
+		}
+		return items;
+	}
+
+	void Manager::DrawOverlay()
+	{
+		menu->Draw();
+		menu_bar->Draw();
+		mouse.Draw();
 	}
 
 	void Manager::DrawLabels()

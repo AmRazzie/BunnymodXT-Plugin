@@ -124,9 +124,6 @@ namespace Plugins
 	{
 		if (manager)
 			manager->Dispatch(event, text);
-		// Above everything that the plugins draw.
-		if (manager && event == Event::LABELS && !manager->GetMenu().IsOpen())
-			manager->GetMouse().Draw();
 	}
 
 	bool AnyLoaded()
@@ -147,7 +144,7 @@ namespace Plugins
 	void DrawMenu()
 	{
 		if (manager)
-			manager->GetMenu().Draw();
+			manager->DrawOverlay();
 	}
 
 	void OnEngineUnload()

@@ -205,7 +205,7 @@ end)
 - Return `true` from `"key"` to keep a pressed key from the game. The others still do what they are bound to, so the player can walk while the menu is open, and the key that has opened the menu runs its command again.
 - The game never gets the mouse buttons, the wheel and Esc while the pointer is shown. The plugin never gets the key for the console.
 - The system repeats keys that are held down, and then `"key"` comes again with `true`.
-- Only one plugin at a time has the pointer, so only one menu is open. The Plugins menu follows the same rule. The plugin gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
+- Only one plugin at a time has the pointer. The plugin gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
 - While the console is open, the game has the mouse and the keys, and the menu gets them back after that.
 - While a demo plays, the game opens its own menu for every key that the plugin doesn't keep, and the key for your menu needs `bxt_allow_keypresses_in_demo 1`.
 - On Linux the pointer can't be shown yet.
@@ -218,7 +218,7 @@ All places and sizes are in units. With a menu size of 100% a unit is one pixel,
 
 | Function | |
 | --- | --- |
-| `bxt.menu.look()` | A table with `width` and `height` of the screen, `scale`, `text_size`, `row_height` and `cursor_speed`. Get it every time you draw, because the player can change it. |
+| `bxt.menu.look()` | A table with `width` and `height` of the screen, `scale`, `text_size`, `row_height`, `cursor_speed` and `top`, the height of [the bar above menus](#the-bar-above-menus-and-one-menu-at-a-time). Get it every time you draw, because the player can change it. |
 | `bxt.menu.fill(x, y, width, height, color [, radius [, opacity]])` | A filled box. The radius of its corners is 0, 4, 7 or 8. |
 | `bxt.menu.border(x, y, width, height, color [, radius [, opacity]])` | The line around a box. |
 | `bxt.menu.text(x, y, width, height, text, color [, font [, align]])` | Text in the middle of the height. If it's too long it ends with "…". The font is `"normal"`, `"bold"`, `"small"`, `"small_bold"`, `"title"` or `"large"`, and align is `"left"`, `"middle"` or `"right"`. |
@@ -231,6 +231,17 @@ All places and sizes are in units. With a menu size of 100% a unit is one pixel,
 - A color is a name from the player's look: `"accent"`, `"background"`, `"title"`, `"control"`, `"text"`, `"gray_text"`, `"border"`, `"divider"` or `"error"`. It can also be your own, such as `"#FFB01A"` or `"#FFB01A80"` with its opacity at the end. The opacity argument is from 0 to 1.
 - `look`, `text_width` and `mouse` work everywhere, and the others only in `"hud"` and `"labels"`.
 - [`menu-example`](menu-example/main.lua) has switches, a slider and a window that can be moved.
+
+### The bar above menus, and one menu at a time
+
+While a menu is open, there's a bar at the top of the screen for switching to the menus of other plugins. Only one menu is open at a time. This works for every menu, also one that draws everything itself. Needs API 12.
+
+1. Put `"api": 12` and `"menu": "bxt_my_menu"` in `plugin.json`. The command has to open the menu, and close it when it's open. `"title"` is the name on the bar, and without it the folder's name is used.
+2. Call `bxt.menu.open(true)` when the menu opens, **before** `bxt.mouse.show()`, and `bxt.menu.open(false)` when it closes. Only do this for the full menu, not for things that stay on the screen without it, such as pinned buttons.
+3. On `"mouse_lost"`, close the menu. It also comes when another menu opens, even if your plugin doesn't have the pointer.
+4. Keep the menu below the bar, which is `bxt.menu.look().top` units high (`top * scale` pixels).
+
+`bxt.menu.open` returns `false` if the menu can't be open now, such as while the plugin is hidden. While another menu is open, `bxt.mouse.show()` returns `false` for a plugin whose own menu isn't open, so pinned buttons don't close it. Older plugins don't have to call this: one with `"menu"` in `plugin.json` counts as open while it has the pointer.
 
 ### Entities
 
@@ -316,6 +327,8 @@ Since API 9 the player can hide everything that a plugin draws, and turn off the
 - Close an open menu in both cases, so that it doesn't keep the mouse or the keys.
 
 Since API 10 a native plugin can also show the mouse pointer for a menu with `mouse_show`, get the keys with `BXT_EVENT_KEY`, and draw boxes with `fill_box`. It works like in [scripts](#menus-with-the-mouse), and hides the pointer by itself in the cases above.
+
+Since API 12, `menu_open` and `bxt_menu_look.top` work like in [scripts](#the-bar-above-menus-and-one-menu-at-a-time).
 
 Since API 11 a native plugin can draw menus that look like the Plugins menu, like [scripts](#menus-that-look-like-the-plugins-menu). Draw between `menu_begin` and `menu_end`. `menu_look` gives the player's colors and sizes.
 

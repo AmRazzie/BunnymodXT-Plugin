@@ -1061,6 +1061,15 @@ namespace Plugins
 			return font;
 		}
 
+		// bxt.menu.open(open), before bxt.mouse.show(). Returns false if the menu can't be open now.
+		static int MenuOpen(lua_State* L)
+		{
+			luaL_checktype(L, 1, LUA_TBOOLEAN);
+			auto& self = Self(L);
+			lua_pushboolean(L, self.manager.MenuOpen(self, lua_toboolean(L, 1) != 0));
+			return 1;
+		}
+
 		// bxt.menu.look()
 		static int MenuLook(lua_State* L)
 		{
@@ -1074,6 +1083,7 @@ namespace Plugins
 			SetField(L, "text_size", static_cast<double>(look.text_size));
 			SetField(L, "row_height", static_cast<double>(look.RowHeight()));
 			SetField(L, "cursor_speed", static_cast<double>(look.cursor_speed));
+			SetField(L, "top", static_cast<double>(tools.BarHeight())); // Of the bar above menus.
 			return 1;
 		}
 
@@ -1349,6 +1359,7 @@ namespace Plugins
 				{ nullptr, nullptr },
 			};
 			static const luaL_Reg menu[] = {
+				{ "open", MenuOpen },
 				{ "look", MenuLook },
 				{ "fill", MenuFill },
 				{ "border", MenuBorder },

@@ -22,6 +22,7 @@
 namespace Plugins
 {
 	class PluginsMenu;
+	class MenuBar;
 
 	// Finds plugins in the folder, loads and unloads them and passes events and commands to them.
 	// Everything happens on the game's main thread.
@@ -107,6 +108,23 @@ namespace Plugins
 
 		// For the menu of the plugin system.
 		PluginsMenu& GetMenu() { return *menu; }
+
+		// A plugin tells that its menu opens or closes. Only one is open at a time, so opening one closes the others.
+		// Returns false if it can't be open now.
+		bool MenuOpen(Plugin& plugin, bool open);
+		// Closes all menus but this one's, which can be null.
+		void CloseMenus(const Plugin* keep);
+		// The plugin whose menu is open, or null.
+		const Plugin* CurrentMenu() const;
+		struct MenuItem
+		{
+			const Plugin* plugin;
+			std::string command, title;
+		};
+		// The menus that the player can switch between, the one of the plugin system first.
+		std::vector<MenuItem> MenuItems() const;
+		// The menu of the plugin system, the bar above menus and the pointer, above everything that plugins draw.
+		void DrawOverlay();
 		struct Listed
 		{
 			Info info;
@@ -164,6 +182,8 @@ namespace Plugins
 		std::function<void(const Loaded& plugin, bool loaded)> on_change;
 
 	private:
+		bool MenuUsable(const Plugin& plugin) const;
+
 		struct Entry
 		{
 			std::unique_ptr<Plugin> plugin;
@@ -286,6 +306,7 @@ namespace Plugins
 		Mouse mouse;
 		MenuTools menu_tools;
 		std::unique_ptr<PluginsMenu> menu;
+		std::unique_ptr<MenuBar> menu_bar;
 		int changes = 0;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.

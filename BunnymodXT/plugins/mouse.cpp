@@ -272,7 +272,7 @@ namespace Plugins
 		error = Problem(plugin);
 		if (error.empty() && !reader.Hook())
 			error = "the mouse can't be read in this version of the game";
-		if (!error.empty())
+		if (!error.empty() || (owner && owner != &plugin && may_take && !may_take(plugin, *owner, error)))
 			return false;
 
 		speed = new_speed;
@@ -283,9 +283,11 @@ namespace Plugins
 			Lose();
 		owner = &plugin;
 		told.clear();
-		const auto screen = engine.Screen();
-		x = screen.width / 2.0f;
-		y = screen.height / 2.0f;
+		if (std::exchange(keep_place, {}) < std::chrono::steady_clock::now()) {
+			const auto screen = engine.Screen();
+			x = screen.width / 2.0f;
+			y = screen.height / 2.0f;
+		}
 		reader.Start();
 		return true;
 	}
@@ -300,6 +302,32 @@ namespace Plugins
 	{
 		lost.push_back(owner);
 		owner = nullptr;
+	}
+
+	void Mouse::Close(const Plugin& plugin)
+	{
+		Hide(plugin);
+		Stay(plugin);
+		lost.push_back(&plugin);
+	}
+
+	void Mouse::Stay(const Plugin& plugin)
+	{
+		lost.erase(std::remove(lost.begin(), lost.end(), &plugin), lost.end());
+	}
+
+	void Mouse::KeepPlace()
+	{
+		keep_place = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+	}
+
+	bool Mouse::Place(int& out_x, int& out_y) const
+	{
+		if (!owner)
+			return false;
+		out_x = static_cast<int>(x);
+		out_y = static_cast<int>(y);
+		return true;
 	}
 
 	void Mouse::Forget(const Plugin& plugin)
@@ -356,6 +384,11 @@ namespace Plugins
 		// The same for the keys that were already down for the game. The mouse buttons never repeat.
 		if (!IsMouse(code) && in_game.count(code))
 			return false;
+
+		if (IsMouse(code) && intercept && intercept(code)) {
+			kept[code] = now;
+			return true;
+		}
 
 		const auto had = owner;
 		told.insert(code);
