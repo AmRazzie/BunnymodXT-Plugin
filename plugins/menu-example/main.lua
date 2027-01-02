@@ -7,9 +7,7 @@ local show_speed = bxt.cvar("bxt_menu_example_speed", "1")
 local show_health = bxt.cvar("bxt_menu_example_health", "0")
 local size = bxt.cvar("bxt_menu_example_size", "2")
 
-local WIDTH = 300
 local MIN_SIZE, MAX_SIZE = 1, 9
-local x, y = 100, 100
 local open = false
 local areas = {} -- What can be clicked, from the last time the menu was drawn.
 local drag -- What to do with the pointer while the button is down.
@@ -77,33 +75,33 @@ local function add_area(area_x, area_y, width, height, click)
 	return area
 end
 
--- The name on the left of a row, and a line below it.
-local function draw_name(row_y, height, name)
-	if not drag and inside({ x = x, y = row_y, width = WIDTH, height = height }) then
-		menu.fill(x + 1, row_y, WIDTH - 2, height - 1, "control", 0, 0.5)
+-- The name on the left of a row, and a line below it. A row is { x, y, width, height }.
+local function draw_name(row, name)
+	if not drag and inside(row) then
+		menu.fill(row.x + 1, row.y, row.width - 2, row.height - 1, "control", 0, 0.5)
 	end
-	menu.text(x + 10, row_y, WIDTH / 2, height, name, "text")
-	menu.fill(x + 1, row_y + height - 1, WIDTH - 2, 1, "divider", 0, 0.5)
+	menu.text(row.x + 10, row.y, row.width / 2, row.height, name, "text")
+	menu.fill(row.x + 1, row.y + row.height - 1, row.width - 2, 1, "divider", 0, 0.5)
 end
 
-local function draw_switch(row_y, height, name, variable)
+local function draw_switch(row, name, variable)
 	local on = variable:bool()
-	draw_name(row_y, height, name)
-	local left, top = x + WIDTH - 40, row_y + height / 2 - 8
+	draw_name(row, name)
+	local left, top = row.x + row.width - 40, row.y + row.height / 2 - 8
 	menu.fill(left, top, 30, 16, on and "accent" or "#616872", 8)
 	menu.circle(left + (on and 22 or 8), top + 8, 10, on and "#111214" or "text")
-	add_area(x, row_y, WIDTH, height, function() variable:set(not on) end)
+	add_area(row.x, row.y, row.width, row.height, function() variable:set(not on) end)
 end
 
-local function draw_slider(row_y, height, name, variable, min, max)
-	draw_name(row_y, height, name)
-	local left, width, middle = x + WIDTH * 0.5, WIDTH * 0.35, row_y + height / 2
+local function draw_slider(row, name, variable, min, max)
+	draw_name(row, name)
+	local left, width, middle = row.x + row.width * 0.5, row.width * 0.35, row.y + row.height / 2
 	local part = math.clamp((variable:number() - min) / (max - min), 0, 1)
 	menu.fill(left, middle - 3, width, 6, "control")
 	menu.fill(left, middle - 3, width * part, 6, "accent")
 	menu.circle(left + width * part, middle, 14, "accent")
-	menu.text(left + width, row_y, WIDTH * 0.15 - 10, height, tostring(variable:int()), "text", "normal", "right")
-	add_area(left - 8, row_y, width + 16, height, function()
+	menu.text(left + width, row.y, row.width * 0.15 - 10, row.height, tostring(variable:int()), "text", "normal", "right")
+	add_area(left - 8, row.y, width + 16, row.height, function()
 		drag = function(mouse_x)
 			variable:set(math.round(min + math.clamp((mouse_x - left) / width, 0, 1) * (max - min)))
 		end
@@ -111,37 +109,30 @@ local function draw_slider(row_y, height, name, variable, min, max)
 end
 
 local function draw_menu()
-	local look = menu.look()
-	local row = look.row_height
-	local title = row + 2
-	local height = title + row * 3 + 8
+	-- The plugin system draws the window, and moves, resizes and closes it, like the Plugins menu. You only draw what's
+	-- inside. To make a design of your own, leave this out and draw the whole window yourself with menu.fill and so on.
+	local height = menu.look().row_height
+	local rows = height * 3 + 8 -- The room that the three rows need.
+	local x, y, width = menu.window({ title = "Menu example", width = 300, height = rows, min_width = 240, min_height = rows, footer = true })
+	if not x then
+		return
+	end
 
 	local mouse_x, mouse_y = menu.mouse()
 	if drag and mouse_x then
 		drag(mouse_x, mouse_y)
 	end
-	x = math.clamp(x, 0, math.max(look.width - WIDTH, 0))
-	-- Below the bar.
-	y = math.clamp(y, look.top, math.max(look.height - height, look.top))
+
+	local function row(number)
+		return { x = x, y = y + 4 + height * (number - 1), width = width, height = height }
+	end
 
 	areas = {}
-	menu.fill(x, y, WIDTH, height, "background", 7)
-	menu.fill(x, y, WIDTH, title, "title", 7)
-	menu.text(x + 10, y, WIDTH - 50, title, "Menu example", "text", "bold")
-	add_area(x, y, WIDTH, title, function()
-		local now_x, now_y = menu.mouse()
-		local held_x, held_y = now_x - x, now_y - y
-		drag = function(to_x, to_y)
-			x, y = to_x - held_x, to_y - held_y
-		end
-	end)
-	local cross = add_area(x + WIDTH - 30, y, 30, title, close)
-	menu.icon(cross.x, cross.y, cross.width, cross.height, "close", inside(cross) and "text" or "gray_text")
-
-	draw_switch(y + title + 4, row, "Show speed", show_speed)
-	draw_switch(y + title + 4 + row, row, "Show health", show_health)
-	draw_slider(y + title + 4 + row * 2, row, "Bar size", size, MIN_SIZE, MAX_SIZE)
-	menu.border(x, y, WIDTH, height, "border", 7)
+	draw_switch(row(1), "Show speed", show_speed)
+	draw_switch(row(2), "Show health", show_health)
+	draw_slider(row(3), "Bar size", size, MIN_SIZE, MAX_SIZE)
+	-- The text at the bottom of the window.
+	menu.window_end(inside(row(3)) and "The mouse wheel changes it too." or "Point at something for help.")
 end
 
 bxt.on("hud", function(hud)

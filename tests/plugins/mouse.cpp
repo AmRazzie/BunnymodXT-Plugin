@@ -6,7 +6,7 @@
 #include <string.h>
 
 static const bxt_api* api;
-static int draws = 0; /* 1 draws a menu, and 2 forgets the end of it. */
+static int draws = 0; /* 1 draws a menu, and 2 forgets the end of it. 3 draws a window. */
 
 static void BXT_CALL OnKey(bxt_plugin* plugin, const char* key, void*)
 {
@@ -32,6 +32,25 @@ static void BXT_CALL OnHud(bxt_plugin* plugin, const char*, void*)
 
 	/* Without the beginning nothing is drawn. */
 	api->menu_fill(plugin, 0, 0, 500, 500, color, 0);
+	if (draws == 3) {
+		bxt_menu_window window;
+		memset(&window, 0, sizeof(window));
+		window.size = sizeof(window);
+		window.title = "Native";
+		window.width = 300;
+		window.height = 200;
+		window.fixed = 1;
+		window.footer = 1;
+		bxt_menu_area inside;
+		if (!api->menu_window_begin(plugin, &window, &inside))
+			return;
+		char text[64];
+		snprintf(text, sizeof(text), "inside %.0f %.0f\n", inside.width, inside.height);
+		api->print(plugin, text);
+		api->menu_fill(plugin, inside.x, inside.y, 10, 10, color, 0);
+		api->menu_window_end(plugin, "Help");
+		return;
+	}
 	if (!draws || !api->menu_begin(plugin))
 		return;
 	bxt_menu_look look;
@@ -54,6 +73,8 @@ static void BXT_CALL OnHud(bxt_plugin* plugin, const char*, void*)
 static void BXT_CALL OnDraw(bxt_plugin* plugin, int argc, const char* const* argv, void*)
 {
 	draws = argc ? argv[0][0] - '0' : 0;
+	if (draws == 3)
+		api->menu_open(plugin, 1);
 	/* A plugin that only knows the beginning of the look. */
 	bxt_menu_look look;
 	memset(&look, 1, sizeof(look));

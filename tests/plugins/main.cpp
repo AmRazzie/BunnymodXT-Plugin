@@ -988,7 +988,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 12)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 13)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -3405,6 +3405,11 @@ static void TestMouse()
 	CHECK(engine.picture_vertices.size() == 4 && engine.picture_vertices[0].x >= 62);
 	manager.OnCommand({ "bxt_native_draw", "2" });
 	CHECK(order() == "bpbp" && order() == "bpbp");
+	// The window of the plugin system. The room inside is what it asks for.
+	engine.screen = { 640, 480, 10 };
+	manager.OnCommand({ "bxt_native_draw", "3" });
+	engine.console.clear();
+	CHECK(order() == "bp" && said("inside 300 200\n"));
 	manager.SetHud("native", false);
 	CHECK(order().empty());
 	manager.SetHud("native", true);
@@ -3440,22 +3445,26 @@ static void TestMenuExample()
 	const auto place = [&]() -> std::optional<std::pair<float, float>> {
 		engine.picture_vertices.clear();
 		game.Hud();
-		if (engine.picture_vertices.empty())
-			return {};
-		std::pair<float, float> corner = { 10000.0f, 10000.0f };
+		std::optional<std::pair<float, float>> corner;
 		for (const auto& vertex : engine.picture_vertices)
-			corner = { std::min(corner.first, vertex.x), std::min(corner.second, vertex.y) };
+			corner = corner ? std::pair{ std::min(corner->first, vertex.x), std::min(corner->second, vertex.y) } : std::pair{ vertex.x, vertex.y };
+		manager.DrawOverlay();
 		return corner;
+	};
+	// One frame of the game.
+	const auto frame = [&] {
+		game.Hud();
+		manager.DrawOverlay();
 	};
 	const auto move = [&](int right, int down) {
 		FakeMouse::right = right;
 		FakeMouse::down = down;
 		FakeMouse::Move();
-		game.Hud();
+		frame();
 	};
 	const auto click = [&](int key = K_MOUSE1) {
 		manager.GetMouse().TakeKey(key, true);
-		game.Hud();
+		frame();
 		manager.GetMouse().TakeKey(key, false);
 	};
 	const auto value = [&](const std::string& name) { return engine.cvars["bxt_menu_example_" + name]; };
@@ -3463,6 +3472,14 @@ static void TestMenuExample()
 	CHECK(manager.List()[0].info.menu == "bxt_menu_example");
 	CHECK(!place());
 	toggle();
+	// At first it's where the Plugins menu is.
+	CHECK((place() == std::pair{ 10.0f, 48.0f }));
+	// Move it by its title to a round place, and the pointer back to the middle.
+	move(60 - 320, 62 - 240);
+	manager.GetMouse().TakeKey(K_MOUSE1, true);
+	move(90, 52);
+	manager.GetMouse().TakeKey(K_MOUSE1, false);
+	move(320 - 150, 240 - 114);
 	CHECK((place() == std::pair{ 100.0f, 100.0f }));
 	// The title has 28 pixels and each row 26. The pointer goes from the middle to the second one.
 	move(200 - 320, 100 + 32 + 26 + 13 - 240);
@@ -3503,7 +3520,46 @@ static void TestMenuExample()
 	// The cross.
 	move(285 - 320, 134 - 240);
 	click();
+	manager.Dispatch(Event::FRAME);
 	CHECK(!place());
+	// Pulling the corner, which stops at the smallest size. The window is from 0 to 300 and 120 to 278.
+	// It opens again where it was.
+	toggle();
+	CHECK((place() == std::pair{ 0.0f, 120.0f }));
+	move(0, 0);
+	const auto right_edge = [&] {
+		place();
+		engine.picture_vertices.clear();
+		game.Hud();
+		std::pair<float, float> most = { 0, 0 };
+		for (const auto& vertex : engine.picture_vertices)
+			most = { std::max(most.first, vertex.x), std::max(most.second, vertex.y) };
+		manager.DrawOverlay();
+		return most;
+	};
+	CHECK((right_edge() == std::pair{ 300.0f, 278.0f }));
+	move(295 - 320, 273 - 240);
+	manager.GetMouse().TakeKey(K_MOUSE1, true);
+	move(60, 40);
+	manager.GetMouse().TakeKey(K_MOUSE1, false);
+	CHECK((right_edge() == std::pair{ 360.0f, 318.0f }) && (place() == std::pair{ 0.0f, 120.0f }));
+	move(0, 0);
+	manager.GetMouse().TakeKey(K_MOUSE1, true);
+	move(-300, -300);
+	manager.GetMouse().TakeKey(K_MOUSE1, false);
+	CHECK((right_edge() == std::pair{ 240.0f, 278.0f }) && (place() == std::pair{ 0.0f, 120.0f }));
+	// It's remembered, also after the plugin is loaded again.
+	std::ifstream saved(game.folder / "windows.json");
+	const std::string places{ std::istreambuf_iterator<char>(saved), {} };
+	CHECK(places.find("\"menu-example\"") != std::string::npos && places.find("\"width\": 240.0") != std::string::npos);
+	toggle();
+	frame();
+	manager.Unload("menu-example");
+	manager.Load("menu-example");
+	toggle();
+	CHECK((place() == std::pair{ 0.0f, 120.0f }) && (right_edge() == std::pair{ 240.0f, 278.0f }));
+	toggle();
+
 	manager.SetKeys(false);
 	engine.console.clear();
 	toggle();

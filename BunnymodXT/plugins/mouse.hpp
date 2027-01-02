@@ -90,6 +90,8 @@ namespace Plugins
 		// The next plugin that shows the pointer gets it where it is now.
 		void KeepPlace();
 		const Plugin* Owner() const { return owner; }
+		// Whether this key is down and not for the game.
+		bool Held(int code) const { return kept.count(code) != 0; }
 		// Where the pointer is, also for the bar above menus. Returns false if there's none.
 		bool Place(int& x, int& y) const;
 		// The plugin is unloaded.
