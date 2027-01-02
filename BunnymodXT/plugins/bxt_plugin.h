@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 12
+#define BXT_PLUGIN_API_VERSION 13
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -160,6 +160,33 @@ typedef struct bxt_menu_look
 	/* Since version 12. The bar for switching menus is this high, at the top of the screen. Keep menus below it. */
 	float top;
 } bxt_menu_look;
+
+/*
+ * For menu_window_begin, since version 13. Set size to sizeof(bxt_menu_window), and everything that you don't use to 0.
+ */
+typedef struct bxt_menu_window
+{
+	size_t size;
+	const char* title;
+	const char* name; /* NULL, or a name for each window of a plugin with more than one. */
+	/*
+	 * In the units of menus. All sizes are of the room inside, so the title and the footer come on top of the height.
+	 * width and height are the size at first. 0 gives a normal size.
+	 */
+	float width, height;
+	float min_width, min_height, max_width, max_height; /* For resizing, 0 for no special limit. */
+	int fixed; /* 1 if the player can't resize it. It always has width and height then. */
+	int footer; /* 1 for room at the bottom for the help text of menu_window_end(). */
+	float title_room; /* For buttons of your own on the title bar, left of the close button. */
+} bxt_menu_window;
+
+/* The room inside of a window, below its title and above its footer. */
+typedef struct bxt_menu_area
+{
+	float x, y, width, height;
+	/* The room for your buttons on the title bar, as wide as title_room. */
+	float title_x, title_y, title_width, title_height;
+} bxt_menu_area;
 
 typedef void (BXT_CALL *bxt_event_fn)(bxt_plugin* plugin, const char* text, void* user);
 typedef void (BXT_CALL *bxt_command_fn)(bxt_plugin* plugin, int argc, const char* const* argv, void* user);
@@ -443,6 +470,26 @@ typedef struct bxt_api
 	 * this menu isn't open anymore. Returns 0 if the menu can't be open now, for example because no level is loaded.
 	 */
 	int (BXT_CALL *menu_open)(bxt_plugin* plugin, int open);
+
+	/* The functions below were added in version 13. Also put "api": 13 in plugin.json. */
+
+	/*
+	 * The window of a menu, which works like the one of the Plugins menu: the plugin system draws its frame, title and
+	 * close button, moves and resizes it with the mouse, and remembers where the player has put it. It's optional, and a
+	 * plugin can draw a window of its own instead.
+	 *
+	 * Call menu_window_begin where menu_begin() would be, draw what's inside of the area with the menu_ functions, and
+	 * then call menu_window_end. It also starts and shows the drawing, so menu_begin() and menu_end() aren't needed.
+	 *
+	 * Returns 0 if there's nothing to draw, which is when the menu isn't open with menu_open(1) or the plugin is hidden.
+	 * Don't call menu_window_end then.
+	 *
+	 * Clicks on the title, the close button and the edges aren't sent to the plugin, but the ones in title_room are. The close button closes the menu
+	 * with BXT_EVENT_MOUSE_LOST.
+	 */
+	int (BXT_CALL *menu_window_begin)(bxt_plugin* plugin, const bxt_menu_window* window, bxt_menu_area* inside);
+	/* help is the text for the footer, or NULL. */
+	void (BXT_CALL *menu_window_end)(bxt_plugin* plugin, const char* help);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

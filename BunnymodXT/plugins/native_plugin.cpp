@@ -389,6 +389,42 @@ namespace Plugins
 			return !self.stopped && self.manager.MenuOpen(self, open != 0);
 		}
 
+		static int BXT_CALL MenuWindowBegin(bxt_plugin* plugin, const bxt_menu_window* window, bxt_menu_area* inside)
+		{
+			auto& self = Self(plugin);
+			// What's left if the plugin has forgotten the end.
+			Tools(plugin).Close(self, !self.hud_hidden);
+			if (self.stopped || !window || !inside)
+				return 0;
+			// The plugin can be made for an older version, with less in it.
+			bxt_menu_window given = {};
+			std::memcpy(&given, window, std::min(window->size, sizeof(given)));
+			WindowOptions options;
+			options.name = given.name ? given.name : "";
+			options.title = given.title ? given.title : "";
+			options.width = MenuNumber(given.width);
+			options.height = MenuNumber(given.height);
+			options.min_width = MenuNumber(given.min_width);
+			options.min_height = MenuNumber(given.min_height);
+			options.max_width = MenuNumber(given.max_width);
+			options.max_height = MenuNumber(given.max_height);
+			options.resizable = !given.fixed;
+			options.footer = given.footer != 0;
+			options.title_room = MenuNumber(given.title_room);
+			Canvas::Area area, title;
+			if (!self.manager.GetMenuWindows().Begin(self, options, area, title))
+				return 0;
+			*inside = { area.x, area.y, area.width, area.height, title.x, title.y, title.width, title.height };
+			return 1;
+		}
+
+		static void BXT_CALL MenuWindowEnd(bxt_plugin* plugin, const char* help)
+		{
+			auto& self = Self(plugin);
+			self.manager.GetMenuWindows().End(self, help ? help : "");
+			Tools(plugin).Close(self, !self.hud_hidden);
+		}
+
 		static int BXT_CALL MenuBegin(bxt_plugin* plugin)
 		{
 			auto& self = Self(plugin);
@@ -540,6 +576,8 @@ namespace Plugins
 		NativeApi::MenuUnclip,
 		NativeApi::MenuMouse,
 		NativeApi::MenuOpen,
+		NativeApi::MenuWindowBegin,
+		NativeApi::MenuWindowEnd,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

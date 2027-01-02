@@ -70,7 +70,7 @@ Included here:
 - `tankfird`: the features from Tankfird's version of Bunnymod XT.
 - `hlinspect`: shows monster schedules, routes, sounds, scripted sequences and nodes. A port of HLInspect, under the GNU GPL version 3.
 - `strafe-guide`: shows whether you strafe too slow or too fast, the timing of your jumps and scrolling, and the time you lose.
-- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 11.
+- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 13.
 - `native-example`: the speed meter as a native plugin, which has to be compiled first.
 
 ## Writing a script
@@ -92,7 +92,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `11`. `menu` is the command that opens the plugin's menu, and then the Plugins menu has a button for it:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `13`. `menu` is the command that opens the plugin's menu, and then the Plugins menu has a button for it:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "menu": "bxt_my_menu", "api": 1 }
@@ -231,7 +231,38 @@ All places and sizes are in units. With a menu size of 100% a unit is one pixel,
 
 - A color is a name from the player's look: `"accent"`, `"background"`, `"title"`, `"control"`, `"text"`, `"gray_text"`, `"border"`, `"divider"` or `"error"`. It can also be your own, such as `"#FFB01A"` or `"#FFB01A80"` with its opacity at the end. The opacity argument is from 0 to 1.
 - `look`, `text_width` and `mouse` work everywhere, and the others only in `"hud"` and `"labels"`.
-- [`menu-example`](menu-example/main.lua) has switches, a slider and a window that can be moved.
+- [`menu-example`](menu-example/main.lua) has switches and a slider, in [a window of the plugin system](#windows).
+
+### Windows
+
+The plugin system can draw the window of your menu, so that it looks and works like the Plugins menu: the frame, the title and the close button, moving it by its title, resizing it by its corner and edges, and remembering where the player has put it (in `bxt_plugins/windows.json`). Needs API 13.
+
+It's optional. To make a design of your own, draw the whole window with the functions above and handle the mouse yourself, as before.
+
+```lua
+bxt.on("hud", function()
+	local x, y, width, height = bxt.menu.window({ title = "My menu", width = 400, height = 300, footer = true })
+	if not x then
+		return -- The menu isn't open.
+	end
+	bxt.menu.text(x + 10, y, width - 20, 26, "Inside of the window", "text")
+	bxt.menu.window_end("The help text at the bottom.")
+end)
+```
+
+`bxt.menu.window` only draws while the menu is open with `bxt.menu.open(true)`. It returns the room inside, and you draw there. Call `bxt.menu.window_end([help])` after that. Its table has:
+
+| Name | |
+|---|---|
+| `title` | The text at the top. |
+| `width`, `height` | The size of the room inside, at first. The title and the footer come on top. |
+| `min_width`, `min_height`, `max_width`, `max_height` | How far the player can resize it. |
+| `resizable` | `false` for a window that always has `width` and `height`. |
+| `footer` | `true` for room at the bottom for the text of `window_end`. |
+| `title_room` | Room on the title bar, left of the close button, for buttons of your own. |
+| `name` | Only for a second window of the same plugin, so that each keeps its own place. |
+
+The close button sends `"mouse_lost"`, so close the menu there like always. Clicks on the title, the close button and the edges don't come as `"key"` events. For buttons of your own on the title bar, ask for `title_room`. After the room inside, `window` also returns `x`, `y`, `width` and `height` of that room, and clicks there come as `"key"` events.
 
 ### The bar above menus, and one menu at a time
 
@@ -332,6 +363,8 @@ Since API 9 the player can hide everything that a plugin draws, and turn off the
 Since API 10 a native plugin can also show the mouse pointer for a menu with `mouse_show`, get the keys with `BXT_EVENT_KEY`, and draw boxes with `fill_box`. It works like in [scripts](#menus-with-the-mouse), and hides the pointer by itself in the cases above.
 
 Since API 12, `menu_open` and `bxt_menu_look.top` work like in [scripts](#the-bar-above-menus-and-one-menu-at-a-time).
+
+Since API 13, `menu_window_begin` and `menu_window_end` draw [windows](#windows). Fill in a `bxt_menu_window` with `size` set to `sizeof(bxt_menu_window)`, draw inside of the area that you get with the `menu_` functions, and end it. `menu_begin` and `menu_end` aren't needed then.
 
 Since API 11 a native plugin can draw menus that look like the Plugins menu, like [scripts](#menus-that-look-like-the-plugins-menu). Draw between `menu_begin` and `menu_end`. `menu_look` gives the player's colors and sizes.
 

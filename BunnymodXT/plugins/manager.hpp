@@ -16,6 +16,7 @@
 #include "hidden_commands.hpp"
 #include "hook_points.hpp"
 #include "menu_tools.hpp"
+#include "menu_window.hpp"
 #include "mouse.hpp"
 #include "plugin.hpp"
 
@@ -112,6 +113,9 @@ namespace Plugins
 		// A plugin tells that its menu opens or closes. Only one is open at a time, so opening one closes the others.
 		// Returns false if it can't be open now.
 		bool MenuOpen(Plugin& plugin, bool open);
+		// Closes the menu of this plugin, like the cross of its window does.
+		void CloseMenu(const Plugin& plugin);
+		MenuWindows& GetMenuWindows() { return *menu_windows; }
 		// Closes all menus but this one's, which can be null.
 		void CloseMenus(const Plugin* keep);
 		// The plugin whose menu is open, or null.
@@ -308,6 +312,7 @@ namespace Plugins
 		MenuTools menu_tools;
 		std::unique_ptr<PluginsMenu> menu;
 		std::unique_ptr<MenuBar> menu_bar;
+		std::unique_ptr<MenuWindows> menu_windows;
 		int changes = 0;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.

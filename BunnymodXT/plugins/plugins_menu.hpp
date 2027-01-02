@@ -12,6 +12,7 @@
 #include "canvas.hpp"
 #include "manager.hpp"
 #include "menu_tools.hpp"
+#include "menu_window.hpp"
 
 namespace Plugins
 {
@@ -88,6 +89,11 @@ namespace Plugins
 		void DrawQuestion(float screen_width, float screen_height);
 		void DrawEdges(float screen_width, float screen_height); // For changing the size of the window.
 		void DrawList(List& list, const Area& area, const std::vector<Row>& rows);
+
+		// The window itself, which works like the ones of plugins.
+		MenuWindow::Place Place() const;
+		static MenuWindow::Limits Limits();
+		std::function<void(float x, float y)> Dragged(MenuWindow::Part part, float screen_width, float screen_height);
 
 		// Building blocks.
 		// How much higher everything with text has to be than with the normal size of text.

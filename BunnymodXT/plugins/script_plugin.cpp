@@ -1070,6 +1070,75 @@ namespace Plugins
 			return 1;
 		}
 
+		static float WindowNumber(lua_State* L, const char* name)
+		{
+			lua_getfield(L, 1, name);
+			if (!lua_isnil(L, -1) && !lua_isnumber(L, -1))
+				luaL_error(L, "\"%s\" has to be a number", name);
+			const float number = MenuNumber(lua_tonumber(L, -1));
+			lua_pop(L, 1);
+			return number;
+		}
+
+		static std::string WindowText(lua_State* L, const char* name)
+		{
+			lua_getfield(L, 1, name);
+			if (!lua_isnil(L, -1) && !lua_isstring(L, -1))
+				luaL_error(L, "\"%s\" has to be a string", name);
+			const std::string text = lua_isnil(L, -1) ? "" : lua_tostring(L, -1);
+			lua_pop(L, 1);
+			return text;
+		}
+
+		static bool WindowFlag(lua_State* L, const char* name, bool normal)
+		{
+			lua_getfield(L, 1, name);
+			const bool flag = lua_isnil(L, -1) ? normal : lua_toboolean(L, -1) != 0;
+			lua_pop(L, 1);
+			return flag;
+		}
+
+		// bxt.menu.window({ title = ... }) returns x, y, width and height of the room inside, and of the room on the title
+		// bar, or nothing.
+		static int MenuWindowBegin(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			luaL_checktype(L, 1, LUA_TTABLE);
+			WindowOptions options;
+			options.title = WindowText(L, "title");
+			options.name = WindowText(L, "name");
+			options.width = WindowNumber(L, "width");
+			options.height = WindowNumber(L, "height");
+			options.min_width = WindowNumber(L, "min_width");
+			options.min_height = WindowNumber(L, "min_height");
+			options.max_width = WindowNumber(L, "max_width");
+			options.max_height = WindowNumber(L, "max_height");
+			options.resizable = WindowFlag(L, "resizable", true);
+			options.footer = WindowFlag(L, "footer", false);
+			options.title_room = WindowNumber(L, "title_room");
+			Canvas::Area inside, title;
+			if (!Self(L).manager.GetMenuWindows().Begin(Self(L), options, inside, title))
+				return 0;
+			lua_pushnumber(L, inside.x);
+			lua_pushnumber(L, inside.y);
+			lua_pushnumber(L, inside.width);
+			lua_pushnumber(L, inside.height);
+			lua_pushnumber(L, title.x);
+			lua_pushnumber(L, title.y);
+			lua_pushnumber(L, title.width);
+			lua_pushnumber(L, title.height);
+			return 8;
+		}
+
+		// bxt.menu.window_end([help])
+		static int MenuWindowEnd(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			luaL_optstring(L, 1, "");
+			Self(L).manager.GetMenuWindows().End(Self(L), lua_isnoneornil(L, 1) ? std::string() : CheckString(L, 1));
+			return 0;
+		}
+
 		// bxt.menu.look()
 		static int MenuLook(lua_State* L)
 		{
@@ -1360,6 +1429,8 @@ namespace Plugins
 			};
 			static const luaL_Reg menu[] = {
 				{ "open", MenuOpen },
+				{ "window", MenuWindowBegin },
+				{ "window_end", MenuWindowEnd },
 				{ "look", MenuLook },
 				{ "fill", MenuFill },
 				{ "border", MenuBorder },

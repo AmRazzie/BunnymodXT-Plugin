@@ -54,6 +54,7 @@ namespace Plugins
 		, menu_tools(engine, this->folder)
 		, menu(std::make_unique<PluginsMenu>(*this))
 		, menu_bar(std::make_unique<MenuBar>(*this))
+		, menu_windows(std::make_unique<MenuWindows>(*this, this->folder / "windows.json"))
 	{
 		// Pins of one plugin can't take the pointer away from the menu of another one.
 		mouse.may_take = [this](const Plugin& plugin, const Plugin& owner, std::string& error) {
@@ -64,7 +65,7 @@ namespace Plugins
 			error = "the menu of another plugin has the pointer";
 			return false;
 		};
-		mouse.intercept = [this](int code) { return menu_bar->TakeClick(code); };
+		mouse.intercept = [this](int code) { return menu_bar->TakeClick(code) || menu_windows->TakeClick(code); };
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
 			if (plugin == &menu->Owner()) {
@@ -589,6 +590,7 @@ namespace Plugins
 		measuring.erase(entry.plugin.get());
 		mouse.Forget(*entry.plugin);
 		menu_tools.Close(*entry.plugin, false);
+		menu_windows->Forget(*entry.plugin);
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
 		if (entry.plugin->Stop()) {
@@ -971,6 +973,16 @@ namespace Plugins
 		return true;
 	}
 
+	void Manager::CloseMenu(const Plugin& plugin)
+	{
+		for (auto& entry : entries)
+			if (entry->plugin.get() == &plugin) {
+				mouse.Log(Mouse::Name(&plugin) + "'s window is closed with its cross");
+				entry->plugin->menu_is_open = false;
+				mouse.Close(plugin);
+			}
+	}
+
 	void Manager::CloseMenus(const Plugin* keep)
 	{
 		if (keep != &menu->Owner())
@@ -1019,6 +1031,7 @@ namespace Plugins
 		menu->Draw();
 		menu_bar->Draw();
 		mouse.Draw(menu_tools.settings.values.cursor_size);
+		menu_windows->EndFrame();
 	}
 
 	void Manager::DrawLabels()

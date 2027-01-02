@@ -14,7 +14,7 @@ namespace Plugins
 			return { (color >> 16 & 0xFF) / 255.0f, (color >> 8 & 0xFF) / 255.0f, (color & 0xFF) / 255.0f, opacity };
 		}
 		constexpr Color SWITCH_OFF = Hex(0x616872), DARK = Hex(0x111214);
-		constexpr float EDGE = 4, BAR = 5;
+		constexpr float EDGE = MenuWindow::EDGE, BAR = 5;
 		constexpr char COMMAND[] = "bxt_plugins_menu";
 		// The steps of the slider for the size of the menus. The first one is the size that fits the window.
 		constexpr float STEP = MenuSettings::SIZE_STEP, FIT = MenuSettings::MIN_SIZE - STEP;
@@ -454,26 +454,7 @@ namespace Plugins
 
 	float PluginsMenu::Paragraph(const Area& area, const std::string& text, const Color& color, int most_lines)
 	{
-		const auto font = Font::MEDIUM;
-		const float LINE = 18 + Extra();
-		std::string line, rest = text;
-		int lines = 0;
-		while (!rest.empty() && lines < most_lines) {
-			line = rest;
-			size_t end = rest.size();
-			// The last line gets "..." instead.
-			while (lines + 1 < most_lines && canvas->TextWidth(line, font) > area.width) {
-				const auto space = rest.rfind(' ', end - 1);
-				if (space == std::string::npos || space == 0)
-					break;
-				end = space;
-				line = rest.substr(0, end);
-			}
-			canvas->Text({ area.x, area.y + lines * LINE, area.width, LINE }, line, font, color);
-			rest = end < rest.size() ? rest.substr(end + 1) : "";
-			++lines;
-		}
-		return lines * LINE;
+		return MenuWindow::Paragraph(*canvas, area, text, color, 18 + Extra(), most_lines);
 	}
 
 	void PluginsMenu::DrawList(List& list, const Area& area, const std::vector<Row>& rows)
@@ -749,26 +730,13 @@ namespace Plugins
 	void PluginsMenu::DrawWindow(float screen_width, float screen_height)
 	{
 		auto& look = tools.settings.values;
-		const float TITLE_HEIGHT = 28 + Extra(), FOOTER_HEIGHT = 8 + 2 * (18 + Extra());
-		const float bar = tools.BarHeight();
-		const float most_width = screen_width - 2 * EDGE, most_height = screen_height - bar - EDGE;
-		window.width = std::min(static_cast<float>(look.width), most_width);
-		window.height = std::min(static_cast<float>(look.height), most_height);
-		const float room_x = std::max(screen_width - window.width, 1.0f), room_y = std::max(screen_height - window.height, 1.0f);
-		window.x = look.x * room_x;
-		// Below the bar.
-		window.y = std::max(look.y * room_y, bar);
+		const float TITLE_HEIGHT = MenuWindow::TitleHeight(tools), FOOTER_HEIGHT = MenuWindow::FooterHeight(tools);
+		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, tools.BarHeight());
 
-		canvas->Fill(window, tools.Background(), 7);
+		MenuWindow::DrawTitle(*canvas, tools, window, "Plugins", 0, pointer_x, pointer_y);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
-		canvas->Fill(title, look.title, 7);
-		canvas->Text({ title.x + 10, title.y, title.width - 60, title.height }, "Plugins", Font::MEDIUM_BOLD, look.text);
-		targets.push_back({ title, nullptr, [&look, room_x, room_y, held_x = pointer_x - window.x, held_y = pointer_y - window.y](float x, float y) {
-			look.x = std::max(std::min((x - held_x) / room_x, 1.0f), 0.0f);
-			look.y = std::max(std::min((y - held_y) / room_y, 1.0f), 0.0f);
-		}, nullptr });
-		const Area close = { title.x + title.width - 30, title.y, 30, title.height };
-		canvas->DrawIcon(close, Icon::CLOSE, Over(close) ? look.text : look.gray_text);
+		targets.push_back({ title, nullptr, Dragged(MenuWindow::Part::TITLE, screen_width, screen_height), nullptr });
+		const Area close = MenuWindow::CloseArea(window, TITLE_HEIGHT);
 		Help(close, "Closes the menu. Esc does the same.");
 		Click(close, [this] { Toggle(false); });
 
@@ -783,49 +751,55 @@ namespace Plugins
 			DrawOptions(right);
 
 		DrawQuestion(screen_width, screen_height);
-		const Area footer = { window.x, window.y + window.height - FOOTER_HEIGHT, window.width, FOOTER_HEIGHT };
 		if (!question) {
-			canvas->Fill({ footer.x, footer.y, footer.width, 1 }, MenuTools::DIVIDER);
 			if (help.empty())
 				help = plugins.empty() ? "No plugins are installed. Put their folders in bxt_plugins and open this menu again."
 					: choosing ? "Press a key for this menu. Backspace takes the key away, and Esc cancels."
 					: edit ? "Enter keeps the text. Esc cancels." : engine.KeyFor(COMMAND).empty() ? "Point at something for help. Under Options you can choose a key for this menu." : "Point at something for help.";
-			Paragraph({ footer.x + 10, footer.y + 4, footer.width - 20, 0 }, help, look.gray_text, 2);
+			MenuWindow::DrawFooter(*canvas, tools, window, help);
 		}
-		canvas->Border(window, MenuTools::BORDER, 7);
+		MenuWindow::DrawFrame(*canvas, tools, window, true, pointer_x, pointer_y);
 		if (!question)
 			DrawEdges(screen_width, screen_height);
 	}
 
+	MenuWindow::Place PluginsMenu::Place() const
+	{
+		const auto& look = tools.settings.values;
+		return { look.x, look.y, static_cast<float>(look.width), static_cast<float>(look.height) };
+	}
+
+	MenuWindow::Limits PluginsMenu::Limits()
+	{
+		return { MenuSettings::MIN_WIDTH, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_WIDTH, MenuSettings::MAX_HEIGHT, true };
+	}
+
+	std::function<void(float x, float y)> PluginsMenu::Dragged(MenuWindow::Part part, float screen_width, float screen_height)
+	{
+		return [this, screen_width, screen_height, drag = MenuWindow::Drag::Start(part, window, pointer_x, pointer_y)](float x, float y) {
+			auto place = Place();
+			drag.Apply(place, Limits(), screen_width, screen_height, x, y);
+			auto& look = tools.settings.values;
+			look.x = place.x;
+			look.y = place.y;
+			// A size that is only smaller because of the screen isn't kept.
+			if (drag.part == MenuWindow::Part::RIGHT || drag.part == MenuWindow::Part::CORNER)
+				look.width = static_cast<int>(place.width);
+			if (drag.part == MenuWindow::Part::BOTTOM || drag.part == MenuWindow::Part::CORNER)
+				look.height = static_cast<int>(place.height);
+		};
+	}
+
 	void PluginsMenu::DrawEdges(float screen_width, float screen_height)
 	{
-		auto& look = tools.settings.values;
-		constexpr float THICK = 6, CORNER = 16;
-		const float right = window.x + window.width, bottom = window.y + window.height;
-		const Area corner = { right - CORNER, bottom - CORNER, CORNER + 2, CORNER + 2 };
-		static constexpr struct { float x, y; } dots[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
-		for (const auto& dot : dots)
-			canvas->Fill({ right - dot.x, bottom - dot.y, 2, 2 }, Over(corner) ? look.accent : look.gray_text);
-
-		// The corner at the top left stays where it is.
-		const auto pull = [&](const Area& area, bool across, bool down) {
+		const auto pull = [&](const Area& area, MenuWindow::Part part) {
 			if (Over(area))
 				help = "Pull to change the size of this menu.";
-			targets.push_back({ area, nullptr, [&look, across, down, screen_width, screen_height, start = window, held_x = right - pointer_x, held_y = bottom - pointer_y](float x, float y) {
-				const auto fit = [](float size, int min, int max, float room) {
-					return static_cast<int>(std::max(std::min({ std::round(size), static_cast<float>(max), std::floor(room) }), static_cast<float>(min)));
-				};
-				if (across)
-					look.width = fit(x + held_x - start.x, MenuSettings::MIN_WIDTH, MenuSettings::MAX_WIDTH, screen_width - EDGE - start.x);
-				if (down)
-					look.height = fit(y + held_y - start.y, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_HEIGHT, screen_height - EDGE - start.y);
-				look.x = std::max(std::min(start.x / std::max(screen_width - look.width, 1.0f), 1.0f), 0.0f);
-				look.y = std::max(std::min(start.y / std::max(screen_height - look.height, 1.0f), 1.0f), 0.0f);
-			}, nullptr });
+			targets.push_back({ area, nullptr, Dragged(part, screen_width, screen_height), nullptr });
 		};
-		pull({ right - THICK / 2, window.y, THICK, window.height }, true, false);
-		pull({ window.x, bottom - THICK / 2, window.width, THICK }, false, true);
-		pull(corner, true, true);
+		pull(MenuWindow::RightArea(window), MenuWindow::Part::RIGHT);
+		pull(MenuWindow::BottomArea(window), MenuWindow::Part::BOTTOM);
+		pull(MenuWindow::CornerArea(window), MenuWindow::Part::CORNER);
 	}
 
 	void PluginsMenu::Draw()

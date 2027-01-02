@@ -203,6 +203,7 @@ set (HEADER_FILES
 	BunnymodXT/plugins/menu_bar.hpp
 	BunnymodXT/plugins/menu_settings.hpp
 	BunnymodXT/plugins/menu_tools.hpp
+	BunnymodXT/plugins/menu_window.hpp
 	BunnymodXT/plugins/mouse.hpp
 	BunnymodXT/plugins/native_plugin.hpp
 	BunnymodXT/plugins/plugin.hpp
@@ -249,6 +250,7 @@ set (SOURCE_FILES
 	BunnymodXT/plugins/menu_bar.cpp
 	BunnymodXT/plugins/menu_settings.cpp
 	BunnymodXT/plugins/menu_tools.cpp
+	BunnymodXT/plugins/menu_window.cpp
 	BunnymodXT/plugins/mouse.cpp
 	BunnymodXT/plugins/native_plugin.cpp
 	BunnymodXT/plugins/plugin.cpp
