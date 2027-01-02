@@ -132,7 +132,7 @@ namespace Plugins
 	private:
 		// The plugin gets Event::MOUSE_LOST at the next frame.
 		void Lose();
-		void TellKey(Key& key);
+		void TellKey(const Plugin* plugin, Key& key);
 
 		IEngine& engine;
 		MouseReader reader;
@@ -144,7 +144,9 @@ namespace Plugins
 		std::string last_log;
 		std::map<int, std::chrono::steady_clock::time_point> kept; // The keys that are down and not for the game, with their last press.
 		std::set<int> in_game; // The keys that are down for the game.
-		std::set<int> told; // The keys that are down for the owner.
+		// The keys that are down for a plugin, with the one that got the press. It also gets the release, also if it has given
+		// the pointer back since then.
+		std::map<int, const Plugin*> told;
 	};
 
 	// How fast the pointer can be, with 1 as normal.

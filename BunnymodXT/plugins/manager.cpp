@@ -68,9 +68,11 @@ namespace Plugins
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
 			if (plugin == &menu->Owner()) {
-				if (event == Event::KEY)
-					menu->OnKey(text, *mouse.CurrentKey());
-				else
+				if (event == Event::KEY) {
+					// A release can come after the menu has closed.
+					if (menu->IsOpen())
+						menu->OnKey(text, *mouse.CurrentKey());
+				} else
 					menu->Close();
 				return;
 			}

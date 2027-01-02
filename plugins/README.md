@@ -205,6 +205,7 @@ end)
 - Return `true` from `"key"` to keep a pressed key from the game. The others still do what they are bound to, so the player can walk while the menu is open, and the key that has opened the menu runs its command again.
 - The game never gets the mouse buttons, the wheel and Esc while the pointer is shown. The plugin never gets the key for the console.
 - The system repeats keys that are held down, and then `"key"` comes again with `true`.
+- A plugin that got a press also gets the release, also if it has hidden the pointer since then.
 - Only one plugin at a time has the pointer. The plugin gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
 - While the console is open, the game has the mouse and the keys, and the menu gets them back after that.
 - While a demo plays, the game opens its own menu for every key that the plugin doesn't keep, and the key for your menu needs `bxt_allow_keypresses_in_demo 1`.

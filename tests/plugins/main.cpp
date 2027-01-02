@@ -3260,7 +3260,7 @@ static void TestMouse()
 	// A plugin that closes the menu with a key, which is held down for a while.
 	key('x', 1);
 	CHECK(said("menu x true\n"));
-	CHECK(key('x', 1).empty() && key('x', 0).empty() && said(""));
+	CHECK(key('x', 1).empty() && key('x', 0).empty() && said("menu x false\n"));
 	CHECK(key('x', 1) == "bxt_menu show\n");
 	key('x', 0);
 
@@ -3270,7 +3270,7 @@ static void TestMouse()
 	CHECK(key(K_ESCAPE, 1).empty() && said("menu escape true\n"));
 	run("position");
 	CHECK(said("\n"));
-	CHECK(key(K_ESCAPE, 1).empty() && key(K_ESCAPE, 0).empty() && said(""));
+	CHECK(key(K_ESCAPE, 1).empty() && key(K_ESCAPE, 0).empty() && said("menu escape false\n"));
 	manager.Dispatch(Event::FRAME);
 	CHECK(said("menu lost\n"));
 	CHECK(key(K_ESCAPE, 1) == "escape\n");
@@ -3379,7 +3379,7 @@ static void TestMouse()
 	key(K_ESCAPE, 1);
 	key(K_ESCAPE, 0);
 	manager.Dispatch(Event::FRAME);
-	CHECK(said("escape 1 1 320 240\nlost\n"));
+	CHECK(said("escape 1 1 320 240\nescape 0 0 0 0\nlost\n"));
 	manager.OnCommand({ "bxt_native_menu" });
 	manager.OnCommand({ "bxt_native_menu", "hide" });
 	CHECK(key('k', 1) == "kill\n");
@@ -4089,7 +4089,10 @@ static void TestMenuBar()
 			print(name, bxt.menu.open(true))
 			open = bxt.mouse.show()
 		end)
-		bxt.on('key', function(key, down) print(name, key, down) end)
+		bxt.on('key', function(key, down)
+			print(name, key, down)
+			if key == 'mouse3' and down then bxt.mouse.hide() end
+		end)
 		bxt.on('mouse_lost', function() print(name, 'lost') open = false bxt.menu.open(false) end)
 		bxt.on('hud', function() end)
 	)";
@@ -4189,6 +4192,25 @@ static void TestMenuBar()
 	button(K_MOUSE1);
 	frame();
 	CHECK(current() == "none");
+
+	// The release goes to the plugin that got the press, also when it has hidden the pointer in between, and another
+	// one doesn't get it.
+	run("alpha_menu");
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, true);
+	CHECK(engine.Has("alpha mouse3 true") && !mouse.Owner());
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, false);
+	CHECK(engine.Has("alpha mouse3 false"));
+	run("alpha_menu");
+	run("alpha_menu");
+	mouse.TakeKey(K_MOUSE3, true);
+	run("beta_menu");
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, false);
+	CHECK(engine.Has("alpha mouse3 false") && !engine.Has("beta mouse3"));
+	button(K_ESCAPE);
+	frame();
 
 	// When they don't fit, the rest is in a list.
 	engine.screen = { 300, 720, 10 };

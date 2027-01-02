@@ -300,7 +300,6 @@ namespace Plugins
 		if (owner)
 			Lose();
 		owner = &plugin;
-		told.clear();
 		if (std::exchange(keep_place, {}) < std::chrono::steady_clock::now()) {
 			const auto screen = engine.Screen();
 			x = screen.width / 2.0f;
@@ -356,6 +355,8 @@ namespace Plugins
 	{
 		Hide(plugin);
 		lost.erase(std::remove(lost.begin(), lost.end(), &plugin), lost.end());
+		for (auto it = told.begin(); it != told.end();)
+			it = it->second == &plugin ? told.erase(it) : std::next(it);
 	}
 
 	bool Mouse::Position(const Plugin& plugin, int& out_x, int& out_y) const
@@ -367,10 +368,10 @@ namespace Plugins
 		return true;
 	}
 
-	void Mouse::TellKey(Key& key)
+	void Mouse::TellKey(const Plugin* plugin, Key& key)
 	{
 		const auto outer = std::exchange(current, &key);
-		tell(owner, Event::KEY, KeyName(key.code).c_str());
+		tell(plugin, Event::KEY, KeyName(key.code).c_str());
 		current = outer;
 	}
 
@@ -381,9 +382,12 @@ namespace Plugins
 			// If the key was already down before the pointer came, the game has to know that it's up.
 			const bool was_kept = kept.erase(code) != 0;
 			const bool was_in_game = in_game.erase(code) != 0;
-			if (told.erase(code) && owner) {
+			const auto pressed = told.find(code);
+			if (pressed != told.end()) {
+				const auto plugin = pressed->second;
+				told.erase(pressed);
 				Key key{ code, false, false };
-				TellKey(key);
+				TellKey(plugin, key);
 			}
 			return was_kept && !was_in_game;
 		}
@@ -413,9 +417,9 @@ namespace Plugins
 		}
 
 		const auto had = owner;
-		told.insert(code);
+		told[code] = had;
 		Key key{ code, true, false };
-		TellKey(key);
+		TellKey(had, key);
 		if (code == K_ESCAPE && !key.kept && owner == had && owner)
 			Lose();
 		if (key.kept || code == K_ESCAPE || IsMouse(code)) {
