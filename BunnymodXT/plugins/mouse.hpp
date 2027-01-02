@@ -107,7 +107,8 @@ namespace Plugins
 		bool TakeKey(int code, bool down);
 
 		void Frame();
-		void Draw();
+		// The size is in percent of the one that fits the window.
+		void Draw(int size_percent);
 		void OnClientInit() { reader.Unhook(); }
 		void OnEngineUnload();
 
@@ -123,6 +124,12 @@ namespace Plugins
 		// Why the plugin can't have the pointer now, or an empty text.
 		std::string Problem(const Plugin& plugin) const;
 		bool ConsoleOpen() const;
+	public:
+		// Prints what happens to the pointer and the menus, while developer is on. It helps to find problems between
+		// plugins.
+		void Log(const std::string& what);
+		static std::string Name(const Plugin* plugin);
+	private:
 		// The plugin gets Event::MOUSE_LOST at the next frame.
 		void Lose();
 		void TellKey(Key& key);
@@ -134,6 +141,7 @@ namespace Plugins
 		std::vector<const Plugin*> lost;
 		std::chrono::steady_clock::time_point keep_place = {}; // Until when.
 		Key* current = nullptr;
+		std::string last_log;
 		std::map<int, std::chrono::steady_clock::time_point> kept; // The keys that are down and not for the game, with their last press.
 		std::set<int> in_game; // The keys that are down for the game.
 		std::set<int> told; // The keys that are down for the owner.

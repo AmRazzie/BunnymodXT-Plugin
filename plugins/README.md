@@ -243,6 +243,8 @@ While a menu is open, there's a bar at the top of the screen for switching to th
 
 `bxt.menu.open` returns `false` if the menu can't be open now, such as while the plugin is hidden. While another menu is open, `bxt.mouse.show()` returns `false` for a plugin whose own menu isn't open, so pinned buttons don't close it. Older plugins don't have to call this: one with `"menu"` in `plugin.json` counts as open while it has the pointer.
 
+The bar and the pointer are drawn after everything else, so nothing of a plugin covers them. The player chooses the size of the pointer in the Plugins menu, under Options. To see what happens to the pointer and the menus, type `developer 1` in the console, which prints lines that start with `[menus]`.
+
 ### Entities
 
 These need a running server, so they return `nil` or an empty list in demos and on other servers.

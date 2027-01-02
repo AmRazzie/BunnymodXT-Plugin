@@ -26,6 +26,7 @@ namespace Plugins
 			{ "transparency", &MenuSettings::transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through the menus, from 0 to 95 percent." },
 			{ "width", &MenuSettings::width, MenuSettings::MIN_WIDTH, MenuSettings::MAX_WIDTH, "The width of the Plugins menu. You can also pull its edges with the mouse." },
 			{ "height", &MenuSettings::height, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_HEIGHT, "" },
+			{ "cursor_size", &MenuSettings::cursor_size, MenuSettings::MIN_CURSOR, MenuSettings::MAX_CURSOR, "The size of the cursor in percent, from 50 to 300." },
 		};
 		struct Decimal
 		{

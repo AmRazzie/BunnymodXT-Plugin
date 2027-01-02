@@ -955,6 +955,7 @@ namespace Plugins
 	bool Manager::MenuOpen(Plugin& plugin, bool open)
 	{
 		plugin.says_menu = true;
+		mouse.Log(Mouse::Name(&plugin) + (open ? " opens its menu" : " closes its menu"));
 		if (!open) {
 			plugin.menu_is_open = false;
 			return true;
@@ -1014,7 +1015,7 @@ namespace Plugins
 	{
 		menu->Draw();
 		menu_bar->Draw();
-		mouse.Draw();
+		mouse.Draw(menu_tools.settings.values.cursor_size);
 	}
 
 	void Manager::DrawLabels()

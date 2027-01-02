@@ -614,6 +614,10 @@ namespace Plugins
 				[](float value) { const int tenths = static_cast<int>(std::lround(value * 10)); return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10); },
 				[&look](float value) { look.cursor_speed = value; });
 		});
+		rows.push_back([this, &look, whole](const Area& row) {
+			Slider(row, "Cursor size", "How big the cursor is in all menus.", static_cast<float>(look.cursor_size), MenuSettings::MIN_CURSOR, MenuSettings::MAX_CURSOR, MenuSettings::CURSOR_STEP, whole("%"),
+				[&look](float value) { look.cursor_size = static_cast<int>(value); });
+		});
 		rows.push_back([this](const Area& row) {
 			Name(row, "Key for this menu", "Click, and then press a key. Backspace takes the key away, and Esc cancels.");
 			const auto key = engine.KeyFor(COMMAND);

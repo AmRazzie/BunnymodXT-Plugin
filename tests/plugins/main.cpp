@@ -2077,6 +2077,15 @@ static void TestHooks()
 	HookPoints::RemoveAll(&first);
 	ClientDLL::HOOKED_Count();
 	CHECK(client.count == 3);
+
+	// An outer detour is called first, also when other ones come after it.
+	CHECK(HookPoints::Add(&first, "client:Add", reinterpret_cast<void*>(a), reinterpret_cast<void**>(&next_a), true));
+	CHECK(add(&second, "client:Add", b, &next_b));
+	CHECK(ClientDLL::HOOKED_Add(-2, 3) == 0);
+	HookPoints::RemoveAll(&second);
+	CHECK(ClientDLL::HOOKED_Add(2, 3) == 51);
+	HookPoints::RemoveAll(&first);
+	CHECK(ClientDLL::HOOKED_Add(2, 3) == 50);
 }
 
 static int (BXT_CALL *original_a)(int);
@@ -3210,8 +3219,18 @@ static void TestMouse()
 	run("wrong");
 	CHECK(engine.Has("the speed must be from 0.05 to 20"));
 	engine.boxes.clear();
-	manager.GetMouse().Draw();
+	manager.GetMouse().Draw(100);
 	CHECK(engine.boxes.size() > 16 && std::abs(engine.boxes[0].x - 40) <= 1);
+	const auto height = [&] {
+		int bottom = 0;
+		for (const auto& box : engine.boxes)
+			bottom = std::max(bottom, box.y + box.height);
+		return bottom - engine.boxes[0].y;
+	};
+	const int normal = height();
+	engine.boxes.clear();
+	manager.GetMouse().Draw(200);
+	CHECK(height() == 2 * normal);
 	engine.console.clear();
 
 	// Keys that the plugin wants, and others.
@@ -3951,13 +3970,13 @@ static void TestPluginsMenu()
 	menu.Toggle(false);
 	game.Write("menus.json", "{}");
 
-	// Choosing the key of the menu, which is row 10 of the options.
+	// Choosing the key of the menu, which is row 11 of the options.
 	menu.Toggle(true);
 	user.Frame();
 	user.Click(left + 40, plugin_y(0));
 	user.Ran();
 	const auto choose = [&](int code) {
-		user.Click(left + 650 - 60, option(10));
+		user.Click(left + 650 - 60, option(11));
 		user.Key(code);
 		user.Frame();
 		return user.Ran();

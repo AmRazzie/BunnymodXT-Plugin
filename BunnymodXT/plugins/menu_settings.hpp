@@ -19,12 +19,14 @@ namespace Plugins
 		static constexpr int MAX_TRANSPARENCY = 95;
 		static constexpr int MIN_WIDTH = 520, MAX_WIDTH = 2000, MIN_HEIGHT = 360, MAX_HEIGHT = 2000;
 		static constexpr float MIN_SPEED = 0.1f, MAX_SPEED = 10;
+		static constexpr int MIN_CURSOR = 50, MAX_CURSOR = 300, CURSOR_STEP = 25;
 
 		int size = 0; // In percent. 0 is the one that fits the window, see MenuScale().
 		int text_size = 13;
 		int row_height = 26; // See RowHeight().
 		int transparency = 4; // In percent.
 		float cursor_speed = 1;
+		int cursor_size = 100; // In percent, of the size that fits the window.
 
 		Color accent = { 1, 176 / 255.0f, 26 / 255.0f, 1 };
 		Color background = { 16 / 255.0f, 17 / 255.0f, 20 / 255.0f, 1 };
