@@ -191,8 +191,10 @@ set (HEADER_FILES
 	BunnymodXT/helper_functions.hpp
 	# [Plugins] Added start: the headers of the plugin system.
 	BunnymodXT/plugins/bxt_plugin.h
+	BunnymodXT/plugins/canvas.hpp
 	BunnymodXT/plugins/demo_data.hpp
 	BunnymodXT/plugins/engine.hpp
+	BunnymodXT/plugins/font_data.hpp
 	BunnymodXT/plugins/game_engine.hpp
 	BunnymodXT/plugins/hidden_commands.hpp
 	BunnymodXT/plugins/hook_points.hpp
@@ -202,6 +204,8 @@ set (HEADER_FILES
 	BunnymodXT/plugins/native_plugin.hpp
 	BunnymodXT/plugins/plugin.hpp
 	BunnymodXT/plugins/script_plugin.hpp
+	BunnymodXT/plugins/stb_truetype.h
+	BunnymodXT/plugins/test_panel.hpp
 	# [Plugins] Added end.
 	BunnymodXT/git_revision.hpp)
 
@@ -231,7 +235,9 @@ set (SOURCE_FILES
 	BunnymodXT/splits.cpp
 	BunnymodXT/helper_functions.cpp
 	# [Plugins] Added start: the code of the plugin system.
+	BunnymodXT/plugins/canvas.cpp
 	BunnymodXT/plugins/demo_data.cpp
+	BunnymodXT/plugins/font_data.cpp
 	BunnymodXT/plugins/game_engine.cpp
 	BunnymodXT/plugins/hidden_commands.cpp
 	BunnymodXT/plugins/hook_points.cpp
@@ -241,6 +247,7 @@ set (SOURCE_FILES
 	BunnymodXT/plugins/native_plugin.cpp
 	BunnymodXT/plugins/plugin.cpp
 	BunnymodXT/plugins/script_plugin.cpp
+	BunnymodXT/plugins/test_panel.cpp
 	# [Plugins] Added end.
 	${CMAKE_CURRENT_BINARY_DIR}/BunnymodXT/git_revision.cpp)
 

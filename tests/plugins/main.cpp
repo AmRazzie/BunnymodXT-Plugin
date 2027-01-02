@@ -12,9 +12,11 @@
 #include <thread>
 
 #include "../../BunnymodXT/plugins/bxt_plugin.h"
+#include "../../BunnymodXT/plugins/canvas.hpp"
 #include "../../BunnymodXT/plugins/engine.hpp"
 #include "../../BunnymodXT/plugins/keybinds.hpp"
 #include "../../BunnymodXT/plugins/manager.hpp"
+#include "../../BunnymodXT/plugins/test_panel.hpp"
 
 using namespace Plugins;
 namespace fs = std::filesystem;
@@ -232,7 +234,8 @@ struct FakeEngine : IEngine
 	bool Move(MoveInfo& out) override { out = move; return true; }
 	bool SetGroundEntity(int index) override { ground_entity = index; return true; }
 
-	ScreenInfo Screen() override { return { 640, 480, 10 }; }
+	ScreenInfo screen{ 640, 480, 10 };
+	ScreenInfo Screen() override { return screen; }
 	int DrawString(int x, int y, const char* text, const Color*) override
 	{
 		texts.push_back({ x, y, text });
@@ -245,6 +248,13 @@ struct FakeEngine : IEngine
 		Color color;
 	};
 	std::vector<Box> boxes;
+	std::vector<Vertex> picture_vertices;
+	std::set<int> picture_versions;
+	void DrawPicture(const Picture&, int version, const std::vector<Vertex>& vertices) override
+	{
+		picture_versions.insert(version);
+		picture_vertices = vertices;
+	}
 	void FillBox(int x, int y, int width, int height, const Color& color) override { boxes.push_back({ x, y, width, height, color }); }
 	bool WorldToScreen(const Vec3& point, int& x, int& y) override
 	{
@@ -3547,6 +3557,99 @@ static void TestUnloadInside()
 	run([&] { manager.SetEnabled(false); });
 }
 
+// The drawing tools, which make a list of rectangles with parts of a picture.
+static void TestCanvas()
+{
+	CHECK(MenuScale(640, 480) == 1);
+	CHECK(MenuScale(1280, 720) == 1);
+	CHECK(MenuScale(1360, 768) == 1);
+	CHECK(MenuScale(1600, 900) == 1);
+	CHECK(MenuScale(1920, 1080) == 1);
+	CHECK(MenuScale(2560, 1440) == 1.25f);
+	CHECK(MenuScale(3840, 2160) == 1.75f);
+
+	CHECK((Letters("a\xC3\xA4\xE2\x82\xAC") == std::vector<int>{ 'a', 0xE4, 0x20AC }));
+	CHECK((Letters("\xE4\xE4") == std::vector<int>{ 0xE4, 0xE4 })); // Latin-1.
+	CHECK((Letters("a\xC3") == std::vector<int>{ 'a', 0xC3 })); // Cut off in the middle of a letter.
+
+	for (const float scale : { 1.0f, 1.25f, 1.5f, 1.75f, 2.0f }) {
+		const Atlas atlas(scale);
+		const auto& picture = atlas.GetPicture();
+		CHECK(picture.alpha.size() == static_cast<size_t>(picture.width) * picture.height);
+		CHECK(picture.height <= 2048 && (picture.height & (picture.height - 1)) == 0);
+		// An unknown letter is a question mark.
+		CHECK(&atlas.GetGlyph(Font::SMALL, 0x4E00) == &atlas.GetGlyph(Font::SMALL, '?'));
+		CHECK(atlas.GetGlyph(Font::SMALL, 0xE4).places[0].width > 0);
+
+		const Color white{ 1, 1, 1, 1 };
+		const auto edges = [&](const Canvas& canvas) {
+			std::array<float, 4> edges{ 10000, 10000, -10000, -10000 };
+			for (const auto& vertex : canvas.Vertices()) {
+				CHECK(vertex.u >= 0 && vertex.u <= 1 && vertex.v >= 0 && vertex.v <= 1);
+				edges = { std::min(edges[0], vertex.x), std::min(edges[1], vertex.y), std::max(edges[2], vertex.x), std::max(edges[3], vertex.y) };
+			}
+			return edges;
+		};
+		Canvas box(atlas);
+		box.Fill({ 8, 16, 100, 40 }, white, 7);
+		box.Border({ 8, 16, 100, 40 }, white, 7);
+		CHECK((edges(box) == std::array<float, 4>{ 8 * scale, 16 * scale, 108 * scale, 56 * scale }));
+		CHECK(box.Vertices().size() % 4 == 0);
+
+		Canvas circle(atlas);
+		circle.Circle(50, 50, 14, white);
+		const auto round = edges(circle);
+		CHECK(round[2] - round[0] == round[3] - round[1] && round[2] - round[0] >= 14 * scale - 1);
+
+		// Nothing is outside of the clip, and nothing is left of what is completely outside.
+		Canvas clipped(atlas);
+		clipped.PushClip({ 20, 20, 40, 20 });
+		clipped.Fill({ 0, 0, 100, 100 }, white, 7);
+		clipped.Text({ 30, 10, 100, 20 }, "Some text", Font::SMALL, white);
+		CHECK((edges(clipped) == std::array<float, 4>{ 20 * scale, 20 * scale, 60 * scale, 40 * scale }));
+		const auto before = clipped.Vertices().size();
+		clipped.PushClip({ 200, 200, 10, 10 });
+		clipped.Fill({ 20, 20, 40, 20 }, white);
+		CHECK(clipped.Vertices().size() == before);
+		clipped.PopClip();
+		clipped.PopClip();
+		clipped.Fill({ 200, 200, 10, 10 }, white);
+		CHECK(clipped.Vertices().size() > before);
+
+		// Text that is too long is cut off with dots.
+		Canvas text(atlas);
+		text.Text({ 0, 0, 60, 20 }, "This text doesn't fit in there", Font::SMALL, white);
+		CHECK(!text.Vertices().empty() && edges(text)[2] <= 60 * scale + 1);
+		Canvas tiny(atlas);
+		tiny.Text({ 0, 0, 0, 20 }, "Text", Font::SMALL, white);
+		CHECK(text.TextWidth("Text", Font::MEDIUM) > text.TextWidth("Text", Font::SMALL));
+	}
+}
+
+static void TestTestPanel()
+{
+	FakeEngine engine;
+	TestPanel panel(engine);
+	panel.Draw();
+	CHECK(engine.picture_vertices.empty());
+	panel.mode = TestPanel::Mode::SMALL_TEXT;
+	panel.Draw();
+	CHECK(!engine.picture_vertices.empty());
+	panel.Draw();
+	CHECK(engine.picture_versions.size() == 1);
+	// The picture is made again only if the scale changes.
+	engine.screen = { 1360, 768, 10 };
+	panel.Draw();
+	CHECK(engine.picture_versions.size() == 1);
+	engine.screen = { 2560, 1440, 10 };
+	panel.mode = TestPanel::Mode::MEDIUM_TEXT;
+	panel.Draw();
+	CHECK(engine.picture_versions.size() == 2);
+	panel.chosen_scale = 1.5f;
+	panel.Draw();
+	CHECK(engine.picture_versions.size() == 3);
+}
+
 // How long the plugins take in a frame of a big map.
 static void MeasureTime()
 {
@@ -3602,6 +3705,8 @@ int main()
 	TestMouse();
 	TestStillPointer();
 	TestMenuExample();
+	TestCanvas();
+	TestTestPanel();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

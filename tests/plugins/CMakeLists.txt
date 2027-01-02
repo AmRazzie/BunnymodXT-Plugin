@@ -32,7 +32,9 @@ target_include_directories (plugin-tests-mouse PRIVATE "${CMAKE_SOURCE_DIR}/Bunn
 
 add_executable (plugin-tests EXCLUDE_FROM_ALL
 	main.cpp
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/canvas.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/demo_data.cpp"
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/font_data.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/hidden_commands.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/hook_points.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/keybinds.cpp"
@@ -40,7 +42,8 @@ add_executable (plugin-tests EXCLUDE_FROM_ALL
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/mouse.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/native_plugin.cpp"
 	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/plugin.cpp"
-	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/script_plugin.cpp")
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/script_plugin.cpp"
+	"${CMAKE_SOURCE_DIR}/BunnymodXT/plugins/test_panel.cpp")
 target_compile_definitions (plugin-tests PRIVATE
 	PLUGINS_FOLDER="${CMAKE_SOURCE_DIR}/plugins"
 	NATIVE_LIBRARY="$<TARGET_FILE:plugin-tests-library>"
