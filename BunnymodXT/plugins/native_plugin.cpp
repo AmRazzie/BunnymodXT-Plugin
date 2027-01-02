@@ -38,6 +38,18 @@ namespace Plugins
 	static_assert(static_cast<int>(Primitive::QUADS) == BXT_QUADS);
 	static_assert(static_cast<int>(Primitive::LINES) == BXT_LINES);
 	static_assert(sizeof(Vec3) == 3 * sizeof(float));
+	static_assert(static_cast<int>(Font::SMALL) == BXT_FONT_SMALL);
+	static_assert(static_cast<int>(Font::MEDIUM) == BXT_FONT_NORMAL);
+	static_assert(static_cast<int>(Font::TITLE) == BXT_FONT_TITLE);
+	static_assert(static_cast<int>(Font::LARGE) == BXT_FONT_LARGE);
+	static_assert(static_cast<int>(Font::COUNT) == BXT_FONT_COUNT);
+	static_assert(static_cast<int>(Icon::CLOSE) == BXT_ICON_CLOSE);
+	static_assert(static_cast<int>(Icon::FOLDER) == BXT_ICON_FOLDER);
+	static_assert(static_cast<int>(Icon::CHECK) == BXT_ICON_CHECK);
+	static_assert(static_cast<int>(Icon::COUNT) == BXT_ICON_COUNT);
+	static_assert(static_cast<int>(Canvas::Align::LEFT) == BXT_ALIGN_LEFT);
+	static_assert(static_cast<int>(Canvas::Align::MIDDLE) == BXT_ALIGN_MIDDLE);
+	static_assert(static_cast<int>(Canvas::Align::RIGHT) == BXT_ALIGN_RIGHT);
 
 	// Functions available to the native plugins.
 	struct NativeApi
@@ -50,6 +62,11 @@ namespace Plugins
 		static IEngine& Engine(bxt_plugin* plugin)
 		{
 			return Self(plugin).Engine();
+		}
+
+		static MenuTools& Tools(bxt_plugin* plugin)
+		{
+			return Self(plugin).manager.GetMenuTools();
 		}
 
 		static void BXT_CALL Print(bxt_plugin* plugin, const char* text)
@@ -130,6 +147,7 @@ namespace Plugins
 		{
 			if (Self(plugin).hud_hidden)
 				return x + Engine(plugin).StringWidth(text);
+			Tools(plugin).Show(Self(plugin));
 			if (!color)
 				return Engine(plugin).DrawString(x, y, text, nullptr);
 			const Color c{ color[0], color[1], color[2], 1 };
@@ -295,13 +313,17 @@ namespace Plugins
 
 		static void BXT_CALL FillBox(bxt_plugin* plugin, int x, int y, int width, int height, const float* color)
 		{
-			if (width > 0 && height > 0 && color && !Self(plugin).hud_hidden)
-				Engine(plugin).FillBox(x, y, width, height, { color[0], color[1], color[2], color[3] });
+			if (width <= 0 || height <= 0 || !color || Self(plugin).hud_hidden)
+				return;
+			Tools(plugin).Show(Self(plugin));
+			Engine(plugin).FillBox(x, y, width, height, { color[0], color[1], color[2], color[3] });
 		}
 
 		static int BXT_CALL MouseShow(bxt_plugin* plugin, float speed)
 		{
 			std::string error;
+			if (speed == 0)
+				speed = Tools(plugin).settings.values.cursor_speed;
 			return !Self(plugin).stopped && speed >= MIN_MOUSE_SPEED && speed <= MAX_MOUSE_SPEED
 				&& Self(plugin).manager.GetMouse().Show(Self(plugin), speed, error);
 		}
@@ -326,6 +348,129 @@ namespace Plugins
 		{
 			if (const auto key = Self(plugin).manager.GetMouse().CurrentKey())
 				key->kept = true;
+		}
+
+		static void BXT_CALL MenuLook(bxt_plugin* plugin, bxt_menu_look* out, size_t size)
+		{
+			auto& tools = Tools(plugin);
+			tools.Update();
+			const auto& look = tools.settings.values;
+			bxt_menu_look now = {};
+			now.width = tools.Width();
+			now.height = tools.Height();
+			now.scale = tools.Scale();
+			now.text_size = static_cast<float>(look.text_size);
+			now.row_height = static_cast<float>(look.RowHeight());
+			now.cursor_speed = look.cursor_speed;
+			const auto copy = [](float (&to)[4], const Color& color) {
+				to[0] = color.r;
+				to[1] = color.g;
+				to[2] = color.b;
+				to[3] = color.a;
+			};
+			copy(now.accent, look.accent);
+			copy(now.background, tools.Background());
+			copy(now.title, look.title);
+			copy(now.control, look.control);
+			copy(now.text, look.text);
+			copy(now.gray_text, look.gray_text);
+			copy(now.border, MenuTools::BORDER);
+			copy(now.divider, MenuTools::DIVIDER);
+			copy(now.error, MenuTools::BAD);
+			// The plugin can be made for a newer version, with more in it.
+			std::memset(out, 0, size);
+			std::memcpy(out, &now, std::min(size, sizeof(now)));
+		}
+
+		static int BXT_CALL MenuBegin(bxt_plugin* plugin)
+		{
+			auto& self = Self(plugin);
+			// What's left if the plugin has forgotten the end.
+			Tools(plugin).Close(self, !self.hud_hidden);
+			if (self.stopped || self.hud_hidden)
+				return 0;
+			Tools(plugin).Open(self);
+			return 1;
+		}
+
+		static void BXT_CALL MenuEnd(bxt_plugin* plugin)
+		{
+			Tools(plugin).Close(Self(plugin), !Self(plugin).hud_hidden);
+		}
+
+		static Canvas::Area ToArea(float x, float y, float width, float height)
+		{
+			return { MenuNumber(x), MenuNumber(y), MenuNumber(width), MenuNumber(height) };
+		}
+
+		static Color ToColor(const float* color)
+		{
+			return { MenuNumber(color[0]), MenuNumber(color[1]), MenuNumber(color[2]), MenuNumber(color[3]) };
+		}
+
+		static bool IsFont(bxt_font font)
+		{
+			return font >= 0 && font < BXT_FONT_COUNT;
+		}
+
+		static void BXT_CALL MenuFill(bxt_plugin* plugin, float x, float y, float width, float height, const float* color, float radius)
+		{
+			if (const auto canvas = Tools(plugin).Find(Self(plugin)))
+				canvas->Fill(ToArea(x, y, width, height), ToColor(color), MenuNumber(radius));
+		}
+
+		static void BXT_CALL MenuBorder(bxt_plugin* plugin, float x, float y, float width, float height, const float* color, float radius)
+		{
+			if (const auto canvas = Tools(plugin).Find(Self(plugin)))
+				canvas->Border(ToArea(x, y, width, height), ToColor(color), MenuNumber(radius));
+		}
+
+		static void BXT_CALL MenuText(bxt_plugin* plugin, float x, float y, float width, float height, const char* text, const float* color, bxt_font font, bxt_align align)
+		{
+			const auto canvas = Tools(plugin).Find(Self(plugin));
+			if (canvas && text && IsFont(font))
+				canvas->Text(ToArea(x, y, width, height), text, static_cast<Font>(font), ToColor(color), static_cast<Canvas::Align>(align));
+		}
+
+		static float BXT_CALL MenuTextWidth(bxt_plugin* plugin, const char* text, bxt_font font)
+		{
+			return text && IsFont(font) ? Tools(plugin).TextWidth(text, static_cast<Font>(font)) : 0;
+		}
+
+		static void BXT_CALL MenuCircle(bxt_plugin* plugin, float x, float y, float diameter, const float* color)
+		{
+			if (const auto canvas = Tools(plugin).Find(Self(plugin)))
+				canvas->Circle(MenuNumber(x), MenuNumber(y), MenuNumber(diameter), ToColor(color));
+		}
+
+		static void BXT_CALL MenuIcon(bxt_plugin* plugin, float x, float y, float width, float height, bxt_icon icon, const float* color)
+		{
+			const auto canvas = Tools(plugin).Find(Self(plugin));
+			if (canvas && icon >= 0 && icon < BXT_ICON_COUNT)
+				canvas->DrawIcon(ToArea(x, y, width, height), static_cast<Icon>(icon), ToColor(color));
+		}
+
+		static void BXT_CALL MenuClip(bxt_plugin* plugin, float x, float y, float width, float height)
+		{
+			if (const auto canvas = Tools(plugin).Find(Self(plugin)))
+				canvas->PushClip(ToArea(x, y, width, height));
+		}
+
+		static void BXT_CALL MenuUnclip(bxt_plugin* plugin)
+		{
+			if (const auto canvas = Tools(plugin).Find(Self(plugin)))
+				canvas->PopClip();
+		}
+
+		static int BXT_CALL MenuMouse(bxt_plugin* plugin, float* x, float* y)
+		{
+			int pixel_x, pixel_y;
+			if (!Self(plugin).manager.GetMouse().Position(Self(plugin), pixel_x, pixel_y))
+				return 0;
+			const float scale = Tools(plugin).Scale();
+			*x = pixel_x / scale;
+			*y = pixel_y / scale;
+			return 1;
 		}
 	};
 
@@ -375,6 +520,18 @@ namespace Plugins
 		NativeApi::MousePosition,
 		NativeApi::KeyDown,
 		NativeApi::KeepKey,
+		NativeApi::MenuLook,
+		NativeApi::MenuBegin,
+		NativeApi::MenuEnd,
+		NativeApi::MenuFill,
+		NativeApi::MenuBorder,
+		NativeApi::MenuText,
+		NativeApi::MenuTextWidth,
+		NativeApi::MenuCircle,
+		NativeApi::MenuIcon,
+		NativeApi::MenuClip,
+		NativeApi::MenuUnclip,
+		NativeApi::MenuMouse,
 	};
 
 	NativePlugin::NativePlugin(Manager& manager, Info info)

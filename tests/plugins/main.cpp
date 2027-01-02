@@ -148,6 +148,8 @@ struct FakeEngine : IEngine
 		return true;
 	}
 	std::map<std::string, float> numbers;
+	std::map<std::string, std::string> keys; // By command.
+	std::string KeyFor(const std::string& command) override { return keys.count(command) ? keys[command] : ""; }
 	float* CVarNumber(const char* name) override
 	{
 		const auto it = numbers.find(name);
@@ -250,12 +252,18 @@ struct FakeEngine : IEngine
 	std::vector<Box> boxes;
 	std::vector<Vertex> picture_vertices;
 	std::set<int> picture_versions;
+	std::vector<std::string> hud_order; // The order of pictures and boxes.
 	void DrawPicture(const Picture&, int version, const std::vector<Vertex>& vertices) override
 	{
+		hud_order.push_back("picture");
 		picture_versions.insert(version);
 		picture_vertices = vertices;
 	}
-	void FillBox(int x, int y, int width, int height, const Color& color) override { boxes.push_back({ x, y, width, height, color }); }
+	void FillBox(int x, int y, int width, int height, const Color& color) override
+	{
+		boxes.push_back({ x, y, width, height, color });
+		hud_order.push_back("box");
+	}
 	bool WorldToScreen(const Vec3& point, int& x, int& y) override
 	{
 		x = static_cast<int>(point.x);
@@ -980,7 +988,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 10)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 11)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -3357,6 +3365,31 @@ static void TestMouse()
 	manager.OnCommand({ "bxt_native_menu", "hide" });
 	CHECK(key('k', 1) == "kill\n");
 	key('k', 0);
+
+	// Drawing a menu, in the order that the plugin asks for.
+	manager.Unload("other");
+	const auto order = [&] {
+		engine.hud_order.clear();
+		engine.picture_vertices.clear();
+		game.Hud();
+		std::string text;
+		for (const auto& item : engine.hud_order)
+			text += item[0];
+		return text;
+	};
+	engine.console.clear();
+	engine.screen = { 2560, 1440, 10 };
+	CHECK(order() == "b");
+	manager.OnCommand({ "bxt_native_draw", "1" });
+	CHECK(said("2048 1152 1 0 0 0 1\n"));
+	CHECK(order() == "bpbp");
+	CHECK(engine.picture_vertices.size() == 4 && engine.picture_vertices[0].x >= 62);
+	manager.OnCommand({ "bxt_native_draw", "2" });
+	CHECK(order() == "bpbp" && order() == "bpbp");
+	manager.SetHud("native", false);
+	CHECK(order().empty());
+	manager.SetHud("native", true);
+	engine.screen = { 640, 480, 10 };
 	manager.Unload("native");
 
 	// If the function can't be hooked.
@@ -3384,57 +3417,152 @@ static void TestMenuExample()
 	game.Copy("menu-example");
 	TurnOnAll(manager);
 	const auto toggle = [&] { manager.OnCommand({ "bxt_menu_example" }); };
-	const auto drew = [&](const std::string& text) {
+	// Where the menu is, or nothing if it isn't drawn.
+	const auto place = [&]() -> std::optional<std::pair<float, float>> {
+		engine.picture_vertices.clear();
 		game.Hud();
-		return engine.Drew(text);
+		if (engine.picture_vertices.empty())
+			return {};
+		std::pair<float, float> corner = { 10000.0f, 10000.0f };
+		for (const auto& vertex : engine.picture_vertices)
+			corner = { std::min(corner.first, vertex.x), std::min(corner.second, vertex.y) };
+		return corner;
 	};
 	const auto move = [&](int right, int down) {
 		FakeMouse::right = right;
 		FakeMouse::down = down;
 		FakeMouse::Move();
+		game.Hud();
 	};
 	const auto click = [&](int key = K_MOUSE1) {
 		manager.GetMouse().TakeKey(key, true);
+		game.Hud();
 		manager.GetMouse().TakeKey(key, false);
 	};
+	const auto value = [&](const std::string& name) { return engine.cvars["bxt_menu_example_" + name]; };
 
-	CHECK(!drew("Menu example"));
+	CHECK(manager.List()[0].info.menu == "bxt_menu_example");
+	CHECK(!place());
 	toggle();
-	CHECK(drew("Menu example") && drew("[x] Show speed") && drew("[  ] Show health") && drew("Bar size: 2 (use the wheel)"));
-	// Each row has 16 pixels. The pointer goes from the middle to the second one.
-	move(200 - 320, 140 - 240);
+	CHECK((place() == std::pair{ 100.0f, 100.0f }));
+	// The title has 28 pixels and each row 26. The pointer goes from the middle to the second one.
+	move(200 - 320, 100 + 32 + 26 + 13 - 240);
 	click();
-	CHECK(drew("[x] Show health") && engine.cvars["bxt_menu_example_health"] == "1");
+	CHECK(value("health") == "1");
 	click(K_MWHEELUP);
-	CHECK(drew("Bar size: 3 (use the wheel)"));
-	click(K_MWHEELDOWN);
-	click(K_MWHEELDOWN);
-	click(K_MWHEELDOWN);
-	CHECK(drew("Bar size: 1 (use the wheel)"));
+	CHECK(value("size") == "3");
+	for (int i = 0; i < 3; ++i)
+		click(K_MWHEELDOWN);
+	CHECK(value("size") == "1");
+	// The slider is from 250 to 355.
+	move(255 - 200, 26);
+	manager.GetMouse().TakeKey(K_MOUSE1, true);
+	move(303 - 255, 0);
+	CHECK(value("size") == "5");
+	move(200, 50);
+	CHECK(value("size") == "9");
+	manager.GetMouse().TakeKey(K_MOUSE1, false);
+	move(-100, 0);
+	CHECK(value("size") == "9");
 
-	// Moving it by its title.
-	move(0, -32);
+	// Moving it by its title, also out of the screen.
+	move(150 - 403, 110 - (100 + 32 + 52 + 13 + 50));
 	manager.GetMouse().TakeKey(K_MOUSE1, true);
 	move(50, 20);
-	game.Hud();
+	CHECK((place() == std::pair{ 150.0f, 120.0f }));
+	move(-190, 0);
+	CHECK((place() == std::pair{ 0.0f, 120.0f }));
 	manager.GetMouse().TakeKey(K_MOUSE1, false);
 	move(0, 100);
-	game.Hud();
-	const auto title = std::find_if(engine.texts.begin(), engine.texts.end(), [](const auto& text) { return text.text == "Menu example"; });
-	CHECK(title != engine.texts.end() && std::abs(title->x - 156) <= 1 && std::abs(title->y - 123) <= 1);
+	CHECK((place() == std::pair{ 0.0f, 120.0f }));
 
 	click(K_ESCAPE);
 	manager.Dispatch(Event::FRAME);
-	CHECK(!drew("Menu example"));
+	CHECK(!place());
 	toggle();
-	CHECK(drew("Menu example"));
-	toggle();
-	CHECK(!drew("Menu example"));
+	CHECK(place());
+	// The cross.
+	move(285 - 320, 134 - 240);
+	click();
+	CHECK(!place());
 	manager.SetKeys(false);
 	engine.console.clear();
 	toggle();
-	CHECK(engine.Has("The menu can't be opened: the keybinds of all plugins are off") && !drew("Menu example"));
+	CHECK(engine.Has("The menu can't be opened: the keybinds of all plugins are off") && !place());
 	CHECK(manager.GetLoaded().size() == 1);
+}
+
+// What scripts get for their menus.
+static void TestMenuDrawing()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	FakeMouse::Start(engine);
+	engine.screen = { 2560, 1440, 10 };
+	game.Write("menus.json", "{ \"text_size\": 20, \"row_height\": 16, \"cursor_speed\": 2, \"transparency\": 50, \"accent_color\": \"#FF0000\" }");
+	game.Write("test/main.lua", R"(
+		local menu = bxt.menu
+		local look = menu.look()
+		print(look.width, look.height, look.scale, look.text_size, look.row_height, look.cursor_speed)
+		print(menu.text_width("Wide") > menu.text_width("Wide", "small"), menu.text_width("") == 0, menu.mouse() == nil)
+		print(pcall(menu.fill, 0, 0, 1, 1, "text"))
+		local part = "fill"
+		bxt.command("part", function(name) part = name end)
+		local tests = {
+			fill = function() menu.fill(8, 8, 80, 40, "accent", 7, 0.5) end,
+			background = function() menu.fill(8, 8, 80, 40, "background") end,
+			custom = function() menu.fill(8, 8, 80, 40, "#00FF0080") end,
+			strange = function() menu.fill(0/0, -1/0, 1/0, 1/0, "text", 0/0) menu.unclip() menu.clip(1/0, 0, 0/0, 5) menu.text(0, 0, 9, 9, "\255", "text") end,
+			clip = function() menu.clip(8, 8, 8, 8) menu.fill(0, 0, 80, 80, "text") menu.icon(0, 0, 16, 16, "pin", "text") menu.circle(8, 8, 14, "text") menu.border(0, 0, 50, 50, "text") end,
+			order = function(hud) menu.fill(8, 8, 8, 8, "text") hud:fill(0, 0, 5, 5, 255, 255, 255) hud:text(0, 0, "a") menu.text(8, 8, 50, 20, "a", "text", "bold", "right") end,
+			color = function() menu.fill(8, 8, 8, 8, "pink") end,
+			color2 = function() menu.fill(8, 8, 8, 8, "#00FF00GG") end,
+			font = function() menu.text(8, 8, 8, 8, "a", "text", "huge") end,
+			align = function() menu.text(8, 8, 8, 8, "a", "text", "bold", "center") end,
+			icon = function() menu.icon(8, 8, 8, 8, "cat", "text") end,
+			circle = function() menu.circle(8, 8, 11, "text") end,
+			fails = function() menu.fill(8, 8, 8, 8, "text") error("oops") end,
+		}
+		bxt.on("hud", function(hud)
+			if part == "pcall" then
+				for _, name in { "color", "color2", "font", "align", "icon", "circle" } do print(select(2, pcall(tests[name]))) end
+			else
+				tests[part](hud)
+			end
+		end)
+	)");
+	TurnOnAll(manager);
+	CHECK(engine.Has("2048 1152 1.25 20 25 2") && engine.Has("true true true") && engine.Has("this can only be used in the \"hud\" event"));
+	const auto draw = [&](const std::string& part) {
+		manager.OnCommand({ "part", part });
+		engine.hud_order.clear();
+		engine.picture_vertices.clear();
+		game.Hud();
+		return !engine.picture_vertices.empty();
+	};
+	const auto color = [&] {
+		const auto& c = engine.picture_vertices.back().color;
+		return std::array<int, 4>{ c[0], c[1], c[2], c[3] };
+	};
+	CHECK(draw("fill") && color() == (std::array<int, 4>{ 255, 0, 0, 128 }) && engine.picture_vertices[0].x == 10);
+	CHECK(draw("background") && color() == (std::array<int, 4>{ 16, 17, 20, 128 }));
+	CHECK(draw("custom") && color() == (std::array<int, 4>{ 0, 255, 0, 128 }));
+	draw("strange");
+	CHECK(draw("clip"));
+	for (const auto& vertex : engine.picture_vertices)
+		CHECK(vertex.x >= 10 && vertex.x <= 20 && vertex.y >= 10 && vertex.y <= 20);
+	CHECK(draw("order") && engine.hud_order == (std::vector<std::string>{ "picture", "box", "picture" }));
+	engine.console.clear();
+	CHECK(!draw("pcall"));
+	for (const auto text : { "no color called \"pink\"", "no color called \"#00FF00GG\"", "no font called \"huge\"", "it's \"left\", \"middle\" or \"right\"", "no icon called \"cat\"", "circles are 10 or 14 wide" })
+		CHECK(engine.Has(text));
+	// Hidden plugins draw nothing, and neither do the ones with an error.
+	manager.SetHud("test", false);
+	CHECK(!draw("fill"));
+	manager.SetHud("test", true);
+	CHECK(manager.GetLoaded().size() == 1);
+	CHECK(!draw("fails") && manager.GetLoaded().empty());
 }
 
 static void TestStillPointer()
@@ -3572,11 +3700,12 @@ static void TestCanvas()
 	CHECK((Letters("\xE4\xE4") == std::vector<int>{ 0xE4, 0xE4 })); // Latin-1.
 	CHECK((Letters("a\xC3") == std::vector<int>{ 'a', 0xC3 })); // Cut off in the middle of a letter.
 
-	for (const float scale : { 1.0f, 1.25f, 1.5f, 1.75f, 2.0f }) {
-		const Atlas atlas(scale);
+	// Every size and every text size, but not all pairs of them.
+	for (const auto& [scale, text_size] : { std::pair{ 0.75f, 10 }, { 1.0f, 13 }, { 1.25f, 13 }, { 1.75f, 12 }, { 2.0f, 20 }, { 3.0f, 13 }, { 3.0f, 20 } }) {
+		const Atlas atlas(scale, text_size);
 		const auto& picture = atlas.GetPicture();
 		CHECK(picture.alpha.size() == static_cast<size_t>(picture.width) * picture.height);
-		CHECK(picture.height <= 2048 && (picture.height & (picture.height - 1)) == 0);
+		CHECK(picture.height <= 4096 && (picture.height & (picture.height - 1)) == 0);
 		// An unknown letter is a question mark.
 		CHECK(&atlas.GetGlyph(Font::SMALL, 0x4E00) == &atlas.GetGlyph(Font::SMALL, '?'));
 		CHECK(atlas.GetGlyph(Font::SMALL, 0xE4).places[0].width > 0);
@@ -3759,7 +3888,7 @@ static void TestPluginsMenu()
 	user.Click(left + 40, plugin_y(0));
 	const float slider = right_x + (650 - 12 - 204 - 11) * 0.46f, slider_width = (650 - 12 - 204 - 11) * 0.28f;
 	const auto pictures = engine.picture_versions.size();
-	user.Drag(slider, option(5), slider + slider_width * 3 / 5, option(5));
+	user.Drag(slider, option(5), slider + slider_width * 2 / 5, option(5));
 	CHECK(engine.picture_versions.size() == pictures + 1 && settings().find("\"size\": 150") != std::string::npos);
 	// The player changes the file.
 	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
@@ -3796,6 +3925,88 @@ static void TestPluginsMenu()
 	engine.picture_vertices.clear();
 	user.Frame();
 	CHECK(engine.picture_vertices.empty());
+
+	// Pulling the corner and the edges. The corner at the top left stays, and the file remembers it.
+	game.Write("menus.json", "{}");
+	menu.Toggle(true);
+	user.Frame();
+	user.Drag(left + 650 - 4, top + 514 - 4, left + 650 + 96, top + 514 + 46);
+	CHECK(settings().find("\"width\": 750") != std::string::npos && settings().find("\"height\": 564") != std::string::npos);
+	const auto edge = [&](bool across, bool last) {
+		float edge = last ? -10000.0f : 10000.0f;
+		for (const auto& vertex : engine.picture_vertices)
+			edge = last ? std::max(edge, across ? vertex.x : vertex.y) : std::min(edge, across ? vertex.x : vertex.y);
+		return edge;
+	};
+	CHECK(std::abs(edge(true, false) - left) <= 1 && std::abs(edge(false, false) - top) <= 1 && std::abs(edge(true, true) - left - 750) <= 1);
+	user.Drag(left + 750, top + 200, 10, top + 200);
+	user.Drag(left + 100, top + 564, left + 100, 719);
+	CHECK(settings().find("\"width\": 520") != std::string::npos && edge(false, true) <= 720 - 3);
+	// Bigger text needs more room, and it still works.
+	menu.Toggle(false);
+	game.Write("menus.json", "{ \"text_size\": 20 }");
+	menu.Toggle(true);
+	user.Frame();
+	CHECK(menu.IsOpen() && !engine.picture_vertices.empty());
+	menu.Toggle(false);
+	game.Write("menus.json", "{}");
+
+	// Choosing the key of the menu, which is row 10 of the options.
+	menu.Toggle(true);
+	user.Frame();
+	user.Click(left + 40, plugin_y(0));
+	user.Ran();
+	const auto choose = [&](int code) {
+		user.Click(left + 650 - 60, option(10));
+		user.Key(code);
+		user.Frame();
+		return user.Ran();
+	};
+	hw.bound = { { 'w', "+forward" }, { K_F7, "" }, { K_F8, "bxt_plugins_menu" } };
+	hw.queue.clear();
+	CHECK(choose(K_F7) == "bind \"f7\" \"bxt_plugins_menu\"\n");
+	engine.keys["bxt_plugins_menu"] = "F7";
+	CHECK(choose(K_ESCAPE).empty() && menu.IsOpen());
+	CHECK(choose(K_MOUSE2).empty());
+	CHECK(choose(200).empty());
+	CHECK(choose(K_F8) == "unbind \"F7\"\nbind \"f8\" \"bxt_plugins_menu\"\n");
+	// A key that does something else asks first, and doesn't do it.
+	CHECK(choose('w').empty() && hw.queue.find("+forward") == std::string::npos);
+	user.Key(K_ESCAPE);
+	CHECK(menu.IsOpen());
+	CHECK(choose('w').empty() && hw.queue.find("+forward") == std::string::npos);
+	user.Key(K_ENTER);
+	user.Frame();
+	CHECK(user.Ran() == "unbind \"F7\"\nbind \"w\" \"bxt_plugins_menu\"\n");
+	CHECK(choose(K_BACKSPACE) == "unbind \"F7\"\n");
+	CHECK(menu.IsOpen());
+	menu.Toggle(false);
+	hw.bound.clear();
+
+	// Opening the menu of a plugin closes this one.
+	game.Write("alpha/main.lua", "bxt.command('alpha_menu', function() print('opened', bxt.mouse.show()) end)");
+	game.Write("alpha/plugin.json", "{ \"menu\": \"alpha_menu\" }");
+	manager.SetKeys(true);
+	manager.Load("alpha");
+	menu.Toggle(true);
+	user.Frame();
+	user.Click(left + 40, plugin_y(1));
+	user.Ran();
+	user.Click(right_x + 40, top + 34 + 32 + 6 + 14);
+	CHECK(!menu.IsOpen() && user.Ran() == "alpha_menu\n");
+	manager.OnCommand({ "alpha_menu" });
+	CHECK(engine.Has("opened true"));
+	// And the other way around.
+	menu.Toggle(true);
+	CHECK(menu.IsOpen());
+	int x, y;
+	CHECK(manager.GetMouse().Position(menu.Owner(), x, y));
+	// Without the keybinds of plugins, their menus don't work.
+	manager.SetKeys(false);
+	user.Frame();
+	user.Click(right_x + 40, top + 34 + 32 + 6 + 14);
+	CHECK(menu.IsOpen() && user.Ran().empty());
+	menu.Toggle(false);
 
 	// A plugin takes the pointer, and the level ends.
 	game.Write("alpha/main.lua", "bxt.command('alpha_show', function() bxt.mouse.show() end)");
@@ -3869,6 +4080,7 @@ int main()
 	TestMouse();
 	TestStillPointer();
 	TestMenuExample();
+	TestMenuDrawing();
 	TestCanvas();
 	TestPluginsMenu();
 	MeasureTime();

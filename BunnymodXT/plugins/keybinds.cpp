@@ -5,6 +5,7 @@
 
 #include "hook_points.hpp"
 #include "manager.hpp"
+#include "plugins_menu.hpp"
 
 namespace Plugins
 {
@@ -48,6 +49,8 @@ namespace Plugins
 		{
 			// Without Key_Event(), this is the only place to take keys and to stop the commands.
 			if (current_key == -1 && manager->GetMouse().TakeKey(key, down != 0))
+				return 0;
+			if (down && manager->GetMenu().TakeBinding(KeyName(key), binding))
 				return 0;
 			if (current_key == -1 && down && binding && manager->KeysOff()) {
 				const auto left = manager->WithoutPlugins(binding);

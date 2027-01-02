@@ -1,0 +1,79 @@
+// [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
+#pragma once
+
+#include <chrono>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "canvas.hpp"
+#include "menu_settings.hpp"
+
+namespace Plugins
+{
+	class Plugin;
+
+	// What the Plugins menu and the menus of plugins share: the look from the player's settings, and the picture with the
+	// letters and shapes.
+	class MenuTools
+	{
+	public:
+		MenuTools(IEngine& engine, const std::filesystem::path& folder);
+
+		// These don't change with the settings.
+		static const Color BORDER, DIVIDER, BAD;
+
+		MenuSettingsFile settings;
+		// The player is moving something in the Plugins menu, so the settings aren't read from the file now.
+		bool changing = false;
+
+		// Sees if the file with the settings has changed, at most once a second unless it has to be now.
+		void Update(bool at_once = false);
+		float Scale() const;
+		// The size of the screen for a scale of 1.
+		float Width() const { return engine.Screen().width / Scale(); }
+		float Height() const { return engine.Screen().height / Scale(); }
+		// See through like the player wants it.
+		Color Background() const;
+		float TextWidth(const std::string& text, Font font);
+
+		// Something that is being drawn. It keeps its picture, also if the size changes meanwhile.
+		struct Drawing
+		{
+			std::shared_ptr<const Atlas> atlas;
+			int version;
+			Canvas canvas;
+		};
+		Drawing Start();
+		// Draws what was collected until now, and goes on with an empty canvas.
+		void Show(Drawing& drawing);
+
+		// The same for plugins, with one drawing for each. Everything in it is above what the plugin has drawn before.
+		Canvas& Open(const Plugin& plugin);
+		Canvas* Find(const Plugin& plugin); // Null if it's not open.
+		// Has to be called before the plugin draws something else, so that it's above this.
+		void Show(const Plugin& plugin);
+		// Without show, nothing of it is drawn.
+		void Close(const Plugin& plugin, bool show);
+
+	private:
+		std::shared_ptr<const Atlas> GetAtlas();
+
+		IEngine& engine;
+		std::shared_ptr<const Atlas> atlas;
+		int version = 0; // Of the picture in the atlas.
+		std::map<const Plugin*, Drawing> drawings;
+		std::optional<std::chrono::steady_clock::time_point> last_check;
+	};
+
+	// A number from a plugin that is safe to draw with. Anything else becomes 0.
+	float MenuNumber(double number);
+
+	// The color of the look with this name, such as "accent", or one like "#FFB01A" or "#FFB01A80". Returns false if it's neither.
+	bool ColorByName(const MenuTools& tools, const std::string& name, Color& color);
+	// The names are in lowercase. These return the COUNT if there's none with this name.
+	Font FontByName(const std::string& name);
+	Icon IconByName(const std::string& name);
+}
+// [Plugins] Added end.

@@ -184,6 +184,9 @@ namespace Plugins
 		// Manager::OnCommand(). Returns false if the name is taken by a command that doesn't come from a plugin.
 		virtual bool RegisterCommand(const std::string& name) = 0;
 
+		// The first key that runs exactly this, in any case, or an empty text.
+		virtual std::string KeyFor(const std::string& command) = 0;
+
 		// What an alias of the player runs, or nullptr if there's no such alias.
 		virtual const char* FindAlias(const std::string& name) = 0;
 

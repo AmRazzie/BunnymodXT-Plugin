@@ -13,8 +13,9 @@ namespace Plugins
 		{
 			return { (color >> 16 & 0xFF) / 255.0f, (color >> 8 & 0xFF) / 255.0f, (color & 0xFF) / 255.0f, opacity };
 		}
-		constexpr Color BORDER = Hex(0x565B61), DIVIDER = Hex(0x35383D), BAD = Hex(0xFF948B), SWITCH_OFF = Hex(0x616872), DARK = Hex(0x111214);
-		constexpr float WIDTH = 650, HEIGHT = 514, EDGE = 4, TITLE_HEIGHT = 28, FOOTER_HEIGHT = 44, BAR = 5;
+		constexpr Color SWITCH_OFF = Hex(0x616872), DARK = Hex(0x111214);
+		constexpr float EDGE = 4, BAR = 5;
+		constexpr char COMMAND[] = "bxt_plugins_menu";
 		// The steps of the slider for the size of the menus. The first one is the size that fits the window.
 		constexpr float STEP = MenuSettings::SIZE_STEP, FIT = MenuSettings::MIN_SIZE - STEP;
 
@@ -57,6 +58,13 @@ namespace Plugins
 			return text;
 		}
 
+		std::string Upper(std::string text)
+		{
+			for (auto& c : text)
+				c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+			return text;
+		}
+
 		// The pointer always belongs to a plugin, so the menu looks like one for it.
 		class MenuOwner : public Plugin
 		{
@@ -68,11 +76,11 @@ namespace Plugins
 		};
 	}
 
-	PluginsMenu::PluginsMenu(Manager& manager, const std::filesystem::path& folder)
+	PluginsMenu::PluginsMenu(Manager& manager)
 		: manager(manager)
 		, engine(manager.Engine())
 		, owner(std::make_unique<MenuOwner>(manager))
-		, settings(engine, folder / "menus.json")
+		, tools(manager.GetMenuTools())
 	{
 	}
 
@@ -91,16 +99,15 @@ namespace Plugins
 			engine.Print("Load a map first.\n");
 			return;
 		}
-		settings.Update();
+		tools.Update(true);
 		std::string error;
-		if (!manager.GetMouse().Show(*owner, settings.values.cursor_speed, error)) {
+		if (!manager.GetMouse().Show(*owner, tools.settings.values.cursor_speed, error)) {
 			engine.Print("The menu can't be opened: " + error + ".\n");
 			return;
 		}
 		open = true;
 		changes = -1;
 		shift = false;
-		last_check = std::chrono::steady_clock::now();
 	}
 
 	void PluginsMenu::Close()
@@ -113,18 +120,16 @@ namespace Plugins
 		drag = nullptr;
 		release = nullptr;
 		sliding.reset();
+		choosing.reset();
+		tools.changing = false;
 		targets.clear();
-		settings.Save();
+		tools.settings.Save();
 	}
 
 	void PluginsMenu::Refresh()
 	{
-		const auto now = std::chrono::steady_clock::now();
-		if (now - last_check >= std::chrono::seconds(1)) {
-			last_check = now;
-			if (!drag)
-				settings.Update();
-		}
+		tools.changing = drag != nullptr;
+		tools.Update();
 		if (std::exchange(changes, manager.Changes()) != manager.Changes())
 			plugins = manager.List();
 		if (!selected.empty() && !Selected())
@@ -133,7 +138,7 @@ namespace Plugins
 		int x, y;
 		std::string error;
 		if (manager.GetMouse().Position(*owner, x, y))
-			manager.GetMouse().Show(*owner, settings.values.cursor_speed, error);
+			manager.GetMouse().Show(*owner, tools.settings.values.cursor_speed, error);
 	}
 
 	void PluginsMenu::Run(const std::string& command)
@@ -225,6 +230,10 @@ namespace Plugins
 
 	void PluginsMenu::OnKey(const std::string& name, Mouse::Key& key)
 	{
+		if (choosing && choosing->key.empty() && key.down) {
+			ChooseKey(name, key);
+			return;
+		}
 		if (name == "shift") {
 			shift = key.down;
 			key.kept = edit.has_value();
@@ -236,15 +245,15 @@ namespace Plugins
 				if (const auto ended = std::exchange(release, nullptr))
 					ended();
 				sliding.reset();
-				settings.Save();
+				tools.settings.Save();
 			}
 			return;
 		}
 
 		int x, y;
-		if (atlas && manager.GetMouse().Position(*owner, x, y)) {
-			pointer_x = x / atlas->Scale();
-			pointer_y = y / atlas->Scale();
+		if (manager.GetMouse().Position(*owner, x, y)) {
+			pointer_x = x / tools.Scale();
+			pointer_y = y / tools.Scale();
 		}
 		if (name == "mouse1") {
 			Press();
@@ -291,6 +300,53 @@ namespace Plugins
 		}
 	}
 
+	void PluginsMenu::ChooseKey(const std::string& name, Mouse::Key& key)
+	{
+		// A click next to it also ends this. The names of keys that can't be used are like key200.
+		key.kept = true;
+		if (name == "escape" || name.compare(0, 5, "mouse") == 0 || name.compare(0, 6, "mwheel") == 0 || (name.size() > 3 && name.compare(0, 3, "key") == 0)) {
+			choosing.reset();
+			return;
+		}
+		if (name == "backspace" || name == "del") {
+			choosing.reset();
+			const auto old = engine.KeyFor(COMMAND);
+			if (!old.empty())
+				Run("unbind \"" + old + "\"");
+			return;
+		}
+		choosing->key = name;
+		// The game gives the key to TakeBinding() with what it does now. In demos it would open its own menu instead.
+		key.kept = engine.PlayingDemo();
+	}
+
+	bool PluginsMenu::TakeBinding(const std::string& key, const char* binding)
+	{
+		if (!choosing || choosing->key != key)
+			return false;
+		choosing->binding = binding ? binding : "";
+		return true;
+	}
+
+	void PluginsMenu::UseChosenKey()
+	{
+		if (!choosing || choosing->key.empty())
+			return;
+		const auto chosen = *std::exchange(choosing, {});
+		const auto use = [this, key = chosen.key] {
+			const auto old = engine.KeyFor(COMMAND);
+			if (!old.empty() && Lower(old) != key)
+				Run("unbind \"" + old + "\"");
+			Run("bind \"" + key + "\" \"" + COMMAND + "\"");
+		};
+		if (chosen.binding && (chosen.binding->empty() || Lower(*chosen.binding) == COMMAND)) {
+			use();
+			return;
+		}
+		const auto title = Upper(chosen.key);
+		question = Question{ "Use " + title + " for this menu?", chosen.binding ? title + " runs this now: " + *chosen.binding : title + " may already do something else.", "Use it", use };
+	}
+
 	bool PluginsMenu::Over(const Area& area) const
 	{
 		return !drag && Has(clips.empty() ? area : Cut(area, clips.back()), pointer_x, pointer_y);
@@ -309,24 +365,24 @@ namespace Plugins
 
 	void PluginsMenu::Header(const Area& row, const std::string& name)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		canvas->Fill({ row.x, row.y + 1, row.width, row.height - 2 }, Mix(look.background, look.accent, 0.15f));
-		canvas->Text({ row.x + 6, row.y, row.width - 12, row.height }, name, look.text_size == 12 ? Font::SMALL_BOLD : Font::MEDIUM_BOLD, look.accent);
+		canvas->Text({ row.x + 6, row.y, row.width - 12, row.height }, name, Font::MEDIUM_BOLD, look.accent);
 	}
 
 	void PluginsMenu::Name(const Area& row, const std::string& name, const std::string& about)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		if (Over(row))
 			canvas->Fill({ row.x, row.y, row.width, row.height - 1 }, Mix(look.background, look.control, 0.5f));
 		Help(row, about);
-		canvas->Text({ row.x + 6, row.y, row.width * 0.46f, row.height }, name, look.text_size == 12 ? Font::SMALL : Font::MEDIUM, look.text);
-		canvas->Fill({ row.x, row.y + row.height - 1, row.width, 1 }, { DIVIDER.r, DIVIDER.g, DIVIDER.b, 0.5f });
+		canvas->Text({ row.x + 6, row.y, row.width * 0.46f, row.height }, name, Font::MEDIUM, look.text);
+		canvas->Fill({ row.x, row.y + row.height - 1, row.width, 1 }, { MenuTools::DIVIDER.r, MenuTools::DIVIDER.g, MenuTools::DIVIDER.b, 0.5f });
 	}
 
 	void PluginsMenu::Switch(const Area& area, bool on, bool usable, std::function<void()> click)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		const Area box = { area.x + area.width - 36, area.y + area.height / 2 - 8, 30, 16 };
 		canvas->Fill(box, on ? usable ? look.accent : Mix(look.background, look.accent, 0.5f) : SWITCH_OFF, 8);
 		canvas->Circle(box.x + (on ? 22 : 8), box.y + 8, 10, on ? DARK : look.text);
@@ -342,7 +398,7 @@ namespace Plugins
 	void PluginsMenu::Slider(const Area& row, const std::string& name, const std::string& about, float value, float min, float max, float step,
 		const std::function<std::string(float)>& text, std::function<void(float)> set)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		Name(row, name, about);
 		if (sliding && sliding->name == name)
 			value = sliding->value;
@@ -351,7 +407,7 @@ namespace Plugins
 		canvas->Fill({ x, middle - 3, width, 6 }, look.control);
 		canvas->Fill({ x, middle - 3, width * part, 6 }, look.accent);
 		canvas->Circle(x + width * part, middle, 14, look.accent);
-		canvas->Text({ x + width + 12, row.y, row.x + row.width - x - width - 18, row.height }, text(value), look.text_size == 12 ? Font::SMALL : Font::MEDIUM, look.text, Align::RIGHT);
+		canvas->Text({ x + width + 12, row.y, row.x + row.width - x - width - 18, row.height }, text(value), Font::MEDIUM, look.text, Align::RIGHT);
 
 		// The value changes when the button is released. The size of the menu would move the slider away otherwise.
 		const Area area = { x - 8, row.y, width + 16, row.height };
@@ -363,12 +419,11 @@ namespace Plugins
 
 	void PluginsMenu::Button(const Area& area, const std::string& name, const std::string& about, std::function<void()> click, bool important)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		const auto color = important ? look.accent : look.control;
 		canvas->Fill(area, Over(area) ? Mix(color, look.text, 0.12f) : color, 4);
-		const bool small = look.text_size == 12;
 		canvas->Text({ area.x + 4, area.y, area.width - 8, area.height }, name,
-			important ? small ? Font::SMALL_BOLD : Font::MEDIUM_BOLD : small ? Font::SMALL : Font::MEDIUM, important ? DARK : look.text, Align::MIDDLE);
+			important ? Font::MEDIUM_BOLD : Font::MEDIUM, important ? DARK : look.text, Align::MIDDLE);
 		Help(area, about);
 		Click(area, std::move(click));
 	}
@@ -376,11 +431,11 @@ namespace Plugins
 	void PluginsMenu::TextBox(const Area& area, const std::string& id, const std::string& text, const std::string& empty, bool live,
 		std::function<void(const std::string&)> done)
 	{
-		const auto& look = settings.values;
-		const auto font = look.text_size == 12 ? Font::SMALL : Font::MEDIUM;
+		const auto& look = tools.settings.values;
+		const auto font = Font::MEDIUM;
 		const bool editing = edit && edit->id == id;
 		canvas->Fill(area, Mix(look.background, { 0, 0, 0, 1 }, 0.3f), 4);
-		canvas->Border(area, editing ? look.accent : Over(area) ? look.gray_text : BORDER, 4);
+		canvas->Border(area, editing ? look.accent : Over(area) ? look.gray_text : MenuTools::BORDER, 4);
 		const Area inside = { area.x + 7, area.y, area.width - 14, area.height };
 		if (!editing) {
 			canvas->Text(inside, text.empty() ? empty : text, font, text.empty() ? look.gray_text : look.text);
@@ -398,8 +453,8 @@ namespace Plugins
 
 	float PluginsMenu::Paragraph(const Area& area, const std::string& text, const Color& color, int most_lines)
 	{
-		const auto font = settings.values.text_size == 12 ? Font::SMALL : Font::MEDIUM;
-		constexpr float LINE = 18;
+		const auto font = Font::MEDIUM;
+		const float LINE = 18 + Extra();
 		std::string line, rest = text;
 		int lines = 0;
 		while (!rest.empty() && lines < most_lines) {
@@ -422,8 +477,8 @@ namespace Plugins
 
 	void PluginsMenu::DrawList(List& list, const Area& area, const std::vector<Row>& rows)
 	{
-		const auto& look = settings.values;
-		const float row_height = static_cast<float>(look.row_height);
+		const auto& look = tools.settings.values;
+		const float row_height = static_cast<float>(look.RowHeight());
 		list.count = static_cast<int>(rows.size());
 		list.visible = std::max(static_cast<int>(area.height / row_height), 1);
 		list.area = area;
@@ -454,13 +509,13 @@ namespace Plugins
 
 	void PluginsMenu::DrawPlugins(const Area& area)
 	{
-		const auto& look = settings.values;
-		const bool small = look.text_size == 12;
-		TextBox({ area.x, area.y, area.width, 24 }, "search", search, "Search (I)", true, nullptr);
-		Help({ area.x, area.y, area.width, 24 }, "Finds plugins and their settings.");
+		const auto& look = tools.settings.values;
+		const float box_height = 24 + Extra();
+		TextBox({ area.x, area.y, area.width, box_height }, "search", search, "Search (I)", true, nullptr);
+		Help({ area.x, area.y, area.width, box_height }, "Finds plugins and their settings.");
 
 		const auto row = [&](const std::string& name, const std::string& title, const Manager::Listed* plugin) {
-			return [this, &look, small, name, title, plugin](const Area& row) {
+			return [this, &look, name, title, plugin](const Area& row) {
 				const bool chosen = selected == name;
 				const Area box = { row.x, row.y + 1, row.width, row.height - 2 };
 				if (chosen) {
@@ -471,8 +526,8 @@ namespace Plugins
 				}
 				const bool grayed = plugin && (!plugin->on || !manager.IsEnabled());
 				canvas->Text({ row.x + 9, row.y, row.width - (plugin ? 50 : 12), row.height }, title,
-					chosen ? small ? Font::SMALL_BOLD : Font::MEDIUM_BOLD : small ? Font::SMALL : Font::MEDIUM,
-					plugin && !plugin->error.empty() && plugin->on ? BAD : chosen ? look.accent : grayed ? look.gray_text : look.text);
+					chosen ? Font::MEDIUM_BOLD : Font::MEDIUM,
+					plugin && !plugin->error.empty() && plugin->on ? MenuTools::BAD : chosen ? look.accent : grayed ? look.gray_text : look.text);
 				Click(row, [this, name] {
 					if (selected != name)
 						setting_list.first = 0;
@@ -502,13 +557,14 @@ namespace Plugins
 			if (found)
 				rows.push_back(row(plugin.info.name, plugin.info.name, &plugin));
 		}
-		DrawList(plugin_list, { area.x, area.y + 28, area.width, area.height - 28 }, rows);
+		DrawList(plugin_list, { area.x, area.y + box_height + 4, area.width, area.height - box_height - 4 }, rows);
 	}
 
 	void PluginsMenu::DrawOptions(const Area& area)
 	{
-		auto& look = settings.values;
-		canvas->Text({ area.x + 4, area.y, area.width - 8, 30 }, "Options", Font::LARGE, look.text);
+		auto& look = tools.settings.values;
+		const float title = 30 + Extra();
+		canvas->Text({ area.x + 4, area.y, area.width - 8, title }, "Options", Font::LARGE, look.text);
 		std::vector<Row> rows;
 		rows.push_back([this](const Area& row) { Header(row, "All plugins"); });
 		rows.push_back([this](const Area& row) {
@@ -542,7 +598,7 @@ namespace Plugins
 		});
 		const auto whole = [](const char* unit) { return [unit](float value) { return std::to_string(static_cast<int>(value)) + unit; }; };
 		rows.push_back([this, &look, whole](const Area& row) {
-			Slider(row, "Text size", "12 or 13.", static_cast<float>(look.text_size), 12, 13, 1, whole(""), [&look](float value) { look.text_size = static_cast<int>(value); });
+			Slider(row, "Text size", "How big the letters are in all menus.", static_cast<float>(look.text_size), MenuSettings::MIN_TEXT, MenuSettings::MAX_TEXT, 1, whole(""), [&look](float value) { look.text_size = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look, whole](const Area& row) {
 			Slider(row, "Row height", "How high each row is. Lower rows fit more in the menu.", static_cast<float>(look.row_height), MenuSettings::MIN_ROW, MenuSettings::MAX_ROW, 1, whole(""),
@@ -553,38 +609,45 @@ namespace Plugins
 				[&look](float value) { look.transparency = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look](const Area& row) {
-			Slider(row, "Cursor speed", "How fast the cursor moves in this menu.", look.cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, 0.1f,
+			Slider(row, "Cursor speed", "How fast the cursor moves in the menus.", look.cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, 0.1f,
 				[](float value) { const int tenths = static_cast<int>(std::lround(value * 10)); return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10); },
 				[&look](float value) { look.cursor_speed = value; });
 		});
+		rows.push_back([this](const Area& row) {
+			Name(row, "Key for this menu", "Click, and then press a key. Backspace takes the key away, and Esc cancels.");
+			const auto key = engine.KeyFor(COMMAND);
+			const Area box = { row.x + row.width * 0.5f, row.y + 2, row.width * 0.5f - 3, row.height - 5 };
+			Button(box, choosing ? "Press a key..." : key.empty() ? "None" : Upper(key), "Click, and then press a key. Backspace takes the key away, and Esc cancels.",
+				[this] { choosing = Choosing{}; }, choosing.has_value());
+		});
 		rows.push_back([this, &look](const Area& row) {
 			Name(row, "Colors and more", "Open this file in a text editor. Changes show when you save it.");
-			canvas->Text({ row.x + row.width * 0.46f, row.y, row.width * 0.54f - 6, row.height }, "bxt_plugins/" + settings.path.filename().u8string(),
-				look.text_size == 12 ? Font::SMALL : Font::MEDIUM, look.gray_text, Align::RIGHT);
+			canvas->Text({ row.x + row.width * 0.46f, row.y, row.width * 0.54f - 6, row.height }, "bxt_plugins/" + tools.settings.path.filename().u8string(),
+				Font::MEDIUM, look.gray_text, Align::RIGHT);
 		});
-		const float button = 28;
-		DrawList(setting_list, { area.x, area.y + 34, area.width, area.height - 34 - button - 6 }, rows);
-		Button({ area.x, area.y + area.height - button, 190, button }, "Reset the look of menus", "Sets everything under Menus and the colors to their normal values.", [this] {
+		const float button = 28 + Extra();
+		DrawList(setting_list, { area.x, area.y + title + 4, area.width, area.height - title - button - 10 }, rows);
+		Button({ area.x, area.y + area.height - button, tools.TextWidth("Reset the look of menus", Font::MEDIUM) + 36, button }, "Reset the look of menus", "Sets everything under Menus and the colors to their normal values.", [this] {
 			question = Question{ "Reset the look of menus?", "The size, colors and everything else under Menus get their normal values.", "Reset", [this] {
-				const auto old = settings.values;
-				settings.values = {};
-				settings.values.x = old.x;
-				settings.values.y = old.y;
-				settings.Save();
+				const auto old = tools.settings.values;
+				tools.settings.values = {};
+				tools.settings.values.x = old.x;
+				tools.settings.values.y = old.y;
+				tools.settings.Save();
 			} };
 		});
 	}
 
 	void PluginsMenu::DrawPlugin(const Area& area, const Manager::Listed& plugin)
 	{
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		const auto& name = plugin.info.name;
-		const auto font = look.text_size == 12 ? Font::SMALL : Font::MEDIUM;
+		const auto font = Font::MEDIUM;
 		const auto about = plugin.info.version + (plugin.info.version.empty() || plugin.info.author.empty() ? "" : ", ") + (plugin.info.author.empty() ? "" : "by " + plugin.info.author);
 		const float about_width = std::min(canvas->TextWidth(about, font) + 2, area.width / 2);
-		canvas->Text({ area.x + 4, area.y, area.width - about_width - 16, 30 }, name, Font::LARGE, look.text);
-		canvas->Text({ area.x + area.width - about_width - 4, area.y, about_width, 30 }, about, font, look.gray_text, Align::RIGHT);
-		float y = area.y + 32;
+		canvas->Text({ area.x + 4, area.y, area.width - about_width - 16, 30 + Extra() }, name, Font::LARGE, look.text);
+		canvas->Text({ area.x + area.width - about_width - 4, area.y, about_width, 30 + Extra() }, about, font, look.gray_text, Align::RIGHT);
+		float y = area.y + 32 + Extra();
 		const auto paragraph = [&](const std::string& text, const Color& color, int lines) {
 			y += Paragraph({ area.x + 4, y, area.width - 8, 0 }, text, color, lines);
 		};
@@ -593,26 +656,40 @@ namespace Plugins
 		if (!manager.IsEnabled())
 			paragraph("Plugins are off. Turn them on under Options.", look.accent, 1);
 		else if (plugin.on && !plugin.error.empty())
-			paragraph("It can't be loaded: " + plugin.error + ".", BAD, 3);
+			paragraph("It can't be loaded: " + plugin.error + ".", MenuTools::BAD, 3);
 		else if (!plugin.on)
 			paragraph("Off. Its settings are kept.", look.accent, 1);
 		y += 6;
 
 		const bool hidden = manager.HudHidden(name);
 		const bool all_hidden = manager.HudHidden("all");
-		constexpr float HEIGHT = 28, GAP = 4;
-		const float width = (area.width - 2 * GAP) / 3;
-		Button({ area.x, y, width, HEIGHT }, hidden ? "Show on screen" : "Hide on screen",
+		const float HEIGHT = 28 + Extra();
+		constexpr float GAP = 4;
+		const bool has_menu = plugin.loaded && !plugin.info.menu.empty();
+		const float width = (area.width - (has_menu ? 3 : 2) * GAP) / (has_menu ? 4 : 3);
+		float x = area.x;
+		if (has_menu) {
+			const bool usable = !hidden && !manager.KeysOff();
+			Button({ x, y, width, HEIGHT }, "Open menu", usable ? "Closes this menu and opens the one of " + name + ". Command: " + plugin.info.menu
+				: hidden ? "Its menu can't be opened while it's hidden." : "Its menu needs the plugin keybinds. Turn them on under Options.", [this, usable, command = plugin.info.menu] {
+				if (!usable)
+					return;
+				Toggle(false);
+				Run(command);
+			}, usable);
+			x += width + GAP;
+		}
+		Button({ x, y, width, HEIGHT }, hidden ? "Show" : "Hide",
 			all_hidden ? "The drawings of all plugins are hidden. Show them under Options." : "Hides everything that this plugin draws, also its menus. It keeps running.",
 			[this, name, hidden, all_hidden] {
 				if (!all_hidden)
 					Run("bxt_plugins_hud " + name + (hidden ? " 1" : " 0"));
 			});
-		Button({ area.x + width + GAP, y, width, HEIGHT }, plugin.on && !plugin.error.empty() ? "Try again" : "Reload", "Loads the plugin again, for example after you replaced its files.", [this, name] {
+		Button({ x + width + GAP, y, width, HEIGHT }, plugin.on && !plugin.error.empty() ? "Try again" : "Reload", "Loads the plugin again, for example after you replaced its files.", [this, name] {
 			if (manager.IsEnabled())
 				Run("bxt_plugins_load " + name);
 		});
-		Button({ area.x + 2 * (width + GAP), y, width, HEIGHT }, "Reset settings", "Sets all settings of this plugin to their default values.", [this, name] {
+		Button({ x + 2 * (width + GAP), y, width, HEIGHT }, "Reset", "Sets all settings of this plugin to their default values.", [this, name] {
 			question = Question{ "Reset the settings of " + name + "?", "This also resets its keys, and the places of its menus. Its own files, such as saved cameras, stay.", "Reset",
 				[this, name] { Run("bxt_plugins_reset " + name); } };
 		});
@@ -634,7 +711,7 @@ namespace Plugins
 				});
 				(void)look;
 			});
-		const float row_height = static_cast<float>(look.row_height);
+		const float row_height = static_cast<float>(look.RowHeight());
 		Header({ area.x, y, area.width, row_height }, list.empty() ? plugin.loaded ? "No settings" : "Settings show when the plugin is on" : "Settings");
 		y += row_height;
 		DrawList(setting_list, { area.x, y, area.width, std::max(area.y + area.height - y, row_height) }, rows);
@@ -644,21 +721,21 @@ namespace Plugins
 	{
 		if (!question)
 			return;
-		const auto& look = settings.values;
+		const auto& look = tools.settings.values;
 		targets.clear();
 		help.clear();
-		constexpr float WIDTH = 360, HEIGHT = 134;
+		const float TITLE_HEIGHT = 28 + Extra(), BUTTON = 28 + Extra(), WIDTH = 360 + 12 * Extra(), HEIGHT = TITLE_HEIGHT + BUTTON + 24 + 3 * (18 + Extra());
 		const Area box = { std::max(std::min(window.x + (window.width - WIDTH) / 2, screen_width - WIDTH), 0.0f),
 			std::max(std::min(window.y + (window.height - HEIGHT) / 2, screen_height - HEIGHT), 0.0f), WIDTH, HEIGHT };
 		canvas->Fill(window, { 0, 0, 0, 0.45f }, 7);
 		canvas->Fill(box, look.background, 7);
 		canvas->Fill({ box.x, box.y, box.width, TITLE_HEIGHT }, look.title, 7);
-		canvas->Text({ box.x + 10, box.y, box.width - 20, TITLE_HEIGHT }, question->title, look.text_size == 12 ? Font::SMALL_BOLD : Font::MEDIUM_BOLD, look.text);
+		canvas->Text({ box.x + 10, box.y, box.width - 20, TITLE_HEIGHT }, question->title, Font::MEDIUM_BOLD, look.text);
 		Paragraph({ box.x + 10, box.y + TITLE_HEIGHT + 6, box.width - 20, 0 }, question->text, look.text, 3);
-		canvas->Border(box, BORDER, 7);
-		const float y = box.y + box.height - 36, width = (box.width - 24) / 2;
-		Button({ box.x + 10, y, width, 28 }, "Cancel", "", [this] { question.reset(); });
-		Button({ box.x + 14 + width, y, width, 28 }, question->button, "", [this] {
+		canvas->Border(box, MenuTools::BORDER, 7);
+		const float y = box.y + box.height - BUTTON - 8, width = (box.width - 24) / 2;
+		Button({ box.x + 10, y, width, BUTTON }, "Cancel", "", [this] { question.reset(); });
+		Button({ box.x + 14 + width, y, width, BUTTON }, question->button, "", [this] {
 			const auto answered = std::exchange(question, {});
 			answered->yes();
 		}, true);
@@ -666,19 +743,19 @@ namespace Plugins
 
 	void PluginsMenu::DrawWindow(float screen_width, float screen_height)
 	{
-		auto& look = settings.values;
-		window.width = std::min(WIDTH, screen_width - 2 * EDGE);
-		window.height = std::min(HEIGHT, screen_height - 2 * EDGE);
+		auto& look = tools.settings.values;
+		const float TITLE_HEIGHT = 28 + Extra(), FOOTER_HEIGHT = 8 + 2 * (18 + Extra());
+		const float most_width = screen_width - 2 * EDGE, most_height = screen_height - 2 * EDGE;
+		window.width = std::min(static_cast<float>(look.width), most_width);
+		window.height = std::min(static_cast<float>(look.height), most_height);
 		const float room_x = std::max(screen_width - window.width, 1.0f), room_y = std::max(screen_height - window.height, 1.0f);
 		window.x = look.x * room_x;
 		window.y = look.y * room_y;
 
-		auto background = look.background;
-		background.a = 1 - look.transparency / 100.0f;
-		canvas->Fill(window, background, 7);
+		canvas->Fill(window, tools.Background(), 7);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
 		canvas->Fill(title, look.title, 7);
-		canvas->Text({ title.x + 10, title.y, title.width - 60, title.height }, "Plugins", look.text_size == 12 ? Font::SMALL_BOLD : Font::MEDIUM_BOLD, look.text);
+		canvas->Text({ title.x + 10, title.y, title.width - 60, title.height }, "Plugins", Font::MEDIUM_BOLD, look.text);
 		targets.push_back({ title, nullptr, [&look, room_x, room_y, held_x = pointer_x - window.x, held_y = pointer_y - window.y](float x, float y) {
 			look.x = std::max(std::min((x - held_x) / room_x, 1.0f), 0.0f);
 			look.y = std::max(std::min((y - held_y) / room_y, 1.0f), 0.0f);
@@ -690,7 +767,7 @@ namespace Plugins
 
 		const Area inside = { window.x + 6, window.y + TITLE_HEIGHT + 6, window.width - 12, window.height - TITLE_HEIGHT - FOOTER_HEIGHT - 12 };
 		const float left = std::floor(inside.width * 0.32f);
-		canvas->Fill({ inside.x + left + 5, inside.y - 6, 1, inside.height + 12 }, DIVIDER);
+		canvas->Fill({ inside.x + left + 5, inside.y - 6, 1, inside.height + 12 }, MenuTools::DIVIDER);
 		DrawPlugins({ inside.x, inside.y, left, inside.height });
 		const Area right = { inside.x + left + 11, inside.y, inside.width - left - 11, inside.height };
 		if (const auto plugin = Selected())
@@ -701,13 +778,47 @@ namespace Plugins
 		DrawQuestion(screen_width, screen_height);
 		const Area footer = { window.x, window.y + window.height - FOOTER_HEIGHT, window.width, FOOTER_HEIGHT };
 		if (!question) {
-			canvas->Fill({ footer.x, footer.y, footer.width, 1 }, DIVIDER);
+			canvas->Fill({ footer.x, footer.y, footer.width, 1 }, MenuTools::DIVIDER);
 			if (help.empty())
 				help = plugins.empty() ? "No plugins are installed. Put their folders in bxt_plugins and open this menu again."
-					: edit ? "Enter keeps the text. Esc cancels." : "Point at something for help. To open this menu with a key, type this in the console: bind F7 bxt_plugins_menu";
+					: choosing ? "Press a key for this menu. Backspace takes the key away, and Esc cancels."
+					: edit ? "Enter keeps the text. Esc cancels." : engine.KeyFor(COMMAND).empty() ? "Point at something for help. Under Options you can choose a key for this menu." : "Point at something for help.";
 			Paragraph({ footer.x + 10, footer.y + 4, footer.width - 20, 0 }, help, look.gray_text, 2);
 		}
-		canvas->Border(window, BORDER, 7);
+		canvas->Border(window, MenuTools::BORDER, 7);
+		if (!question)
+			DrawEdges(screen_width, screen_height);
+	}
+
+	void PluginsMenu::DrawEdges(float screen_width, float screen_height)
+	{
+		auto& look = tools.settings.values;
+		constexpr float THICK = 6, CORNER = 16;
+		const float right = window.x + window.width, bottom = window.y + window.height;
+		const Area corner = { right - CORNER, bottom - CORNER, CORNER + 2, CORNER + 2 };
+		static constexpr struct { float x, y; } dots[] = { { 7, 7 }, { 11, 7 }, { 7, 11 }, { 15, 7 }, { 11, 11 }, { 7, 15 } };
+		for (const auto& dot : dots)
+			canvas->Fill({ right - dot.x, bottom - dot.y, 2, 2 }, Over(corner) ? look.accent : look.gray_text);
+
+		// The corner at the top left stays where it is.
+		const auto pull = [&](const Area& area, bool across, bool down) {
+			if (Over(area))
+				help = "Pull to change the size of this menu.";
+			targets.push_back({ area, nullptr, [&look, across, down, screen_width, screen_height, start = window, held_x = right - pointer_x, held_y = bottom - pointer_y](float x, float y) {
+				const auto fit = [](float size, int min, int max, float room) {
+					return static_cast<int>(std::max(std::min({ std::round(size), static_cast<float>(max), std::floor(room) }), static_cast<float>(min)));
+				};
+				if (across)
+					look.width = fit(x + held_x - start.x, MenuSettings::MIN_WIDTH, MenuSettings::MAX_WIDTH, screen_width - EDGE - start.x);
+				if (down)
+					look.height = fit(y + held_y - start.y, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_HEIGHT, screen_height - EDGE - start.y);
+				look.x = std::max(std::min(start.x / std::max(screen_width - look.width, 1.0f), 1.0f), 0.0f);
+				look.y = std::max(std::min(start.y / std::max(screen_height - look.height, 1.0f), 1.0f), 0.0f);
+			}, nullptr });
+		};
+		pull({ right - THICK / 2, window.y, THICK, window.height }, true, false);
+		pull({ window.x, bottom - THICK / 2, window.width, THICK }, false, true);
+		pull(corner, true, true);
 	}
 
 	void PluginsMenu::Draw()
@@ -720,12 +831,8 @@ namespace Plugins
 		Refresh();
 		if (!open)
 			return;
-		const auto& look = settings.values;
-		const float scale = look.size ? look.size / 100.0f : MenuScale(screen.width, screen.height);
-		if (!atlas || atlas->Scale() != scale) {
-			atlas = std::make_unique<Atlas>(scale);
-			++version;
-		}
+		UseChosenKey();
+		const float scale = tools.Scale();
 
 		int x = 0, y = 0;
 		manager.GetMouse().Position(*owner, x, y);
@@ -737,11 +844,11 @@ namespace Plugins
 		targets.clear();
 		clips.clear();
 		help.clear();
-		Canvas now(*atlas);
-		canvas = &now;
+		auto drawing = tools.Start();
+		canvas = &drawing.canvas;
 		DrawWindow(screen.width / scale, screen.height / scale);
 		canvas = nullptr;
-		engine.DrawPicture(atlas->GetPicture(), version, now.Vertices());
+		tools.Show(drawing);
 		manager.GetMouse().Draw();
 	}
 }

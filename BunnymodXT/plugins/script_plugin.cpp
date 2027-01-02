@@ -687,7 +687,10 @@ namespace Plugins
 		static int DrawString(ScriptPlugin& self, int x, int y, const char* text, const Color* color)
 		{
 			auto& engine = self.Engine();
-			return self.hud_hidden ? x + engine.StringWidth(text) : engine.DrawString(x, y, text, color);
+			if (self.hud_hidden)
+				return x + engine.StringWidth(text);
+			self.manager.GetMenuTools().Show(self);
+			return engine.DrawString(x, y, text, color);
 		}
 
 		static void DrawVertices(lua_State* L, Primitive primitive, const Vec3* vertices, size_t count)
@@ -792,8 +795,10 @@ namespace Plugins
 				place[i] = value == value ? static_cast<int>(std::floor(std::max(std::min(value, 100000.0), -100000.0))) : 0;
 			}
 			const auto color = CheckColor(L, 6);
-			if (place[2] > 0 && place[3] > 0 && !Self(L).hud_hidden)
-				Engine(L).FillBox(place[0], place[1], place[2], place[3], color);
+			if (place[2] <= 0 || place[3] <= 0 || Self(L).hud_hidden)
+				return 0;
+			Self(L).manager.GetMenuTools().Show(Self(L));
+			Engine(L).FillBox(place[0], place[1], place[2], place[3], color);
 			return 0;
 		}
 
@@ -983,11 +988,11 @@ namespace Plugins
 
 		// The mouse pointer.
 
-		// bxt.mouse.show([speed]). Returns true, or false and the reason.
+		// bxt.mouse.show([speed]), by default the speed that the player has chosen for all menus. Returns true, or false and the reason.
 		static int MouseShow(lua_State* L)
 		{
 			auto& self = Self(L);
-			const double speed = luaL_optnumber(L, 1, 1);
+			const double speed = lua_isnoneornil(L, 1) ? self.manager.GetMenuTools().settings.values.cursor_speed : luaL_checknumber(L, 1);
 			if (!(speed >= MIN_MOUSE_SPEED && speed <= MAX_MOUSE_SPEED))
 				luaL_argerror(L, 1, "the speed must be from 0.05 to 20");
 			std::string error;
@@ -1012,6 +1017,147 @@ namespace Plugins
 				return 0;
 			lua_pushinteger(L, x);
 			lua_pushinteger(L, y);
+			return 2;
+		}
+
+		// Menus in the style of the Plugins menu. Places and sizes are for a size of 100%.
+
+		static MenuTools& Tools(lua_State* L)
+		{
+			return Self(L).manager.GetMenuTools();
+		}
+
+		static Canvas& MenuCanvas(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			return Tools(L).Open(Self(L));
+		}
+
+		static Canvas::Area CheckArea(lua_State* L, int index)
+		{
+			float numbers[4];
+			for (int i = 0; i < 4; ++i)
+				numbers[i] = MenuNumber(luaL_checknumber(L, index + i));
+			return { numbers[0], numbers[1], numbers[2], numbers[3] };
+		}
+
+		// A name such as "accent", or "#RRGGBB" or "#RRGGBBAA". The opacity is another argument, from 0 to 1.
+		static Color CheckMenuColor(lua_State* L, int index, int opacity)
+		{
+			Color color;
+			const auto name = luaL_checkstring(L, index);
+			if (!ColorByName(Tools(L), name, color))
+				luaL_error(L, "there's no color called \"%s\"", name);
+			color.a *= std::max(std::min(MenuNumber(luaL_optnumber(L, opacity, 1)), 1.0f), 0.0f);
+			return color;
+		}
+
+		static Font CheckFont(lua_State* L, int index)
+		{
+			const auto name = luaL_optstring(L, index, "normal");
+			const auto font = FontByName(name);
+			if (font == Font::COUNT)
+				luaL_error(L, "there's no font called \"%s\"", name);
+			return font;
+		}
+
+		// bxt.menu.look()
+		static int MenuLook(lua_State* L)
+		{
+			auto& tools = Tools(L);
+			tools.Update();
+			const auto& look = tools.settings.values;
+			lua_createtable(L, 0, 6);
+			SetField(L, "width", static_cast<double>(tools.Width()));
+			SetField(L, "height", static_cast<double>(tools.Height()));
+			SetField(L, "scale", static_cast<double>(tools.Scale()));
+			SetField(L, "text_size", static_cast<double>(look.text_size));
+			SetField(L, "row_height", static_cast<double>(look.RowHeight()));
+			SetField(L, "cursor_speed", static_cast<double>(look.cursor_speed));
+			return 1;
+		}
+
+		// bxt.menu.fill(x, y, width, height, color [, radius [, opacity]])
+		static int MenuFill(lua_State* L)
+		{
+			MenuCanvas(L).Fill(CheckArea(L, 1), CheckMenuColor(L, 5, 7), MenuNumber(luaL_optnumber(L, 6, 0)));
+			return 0;
+		}
+
+		// bxt.menu.border(x, y, width, height, color [, radius [, opacity]])
+		static int MenuBorder(lua_State* L)
+		{
+			MenuCanvas(L).Border(CheckArea(L, 1), CheckMenuColor(L, 5, 7), MenuNumber(luaL_optnumber(L, 6, 0)));
+			return 0;
+		}
+
+		// bxt.menu.text(x, y, width, height, text, color [, font [, align]])
+		static int MenuText(lua_State* L)
+		{
+			const auto align = luaL_optstring(L, 8, "left");
+			const bool middle = !std::strcmp(align, "middle"), right = !std::strcmp(align, "right");
+			if (!middle && !right && std::strcmp(align, "left"))
+				luaL_argerror(L, 8, "it's \"left\", \"middle\" or \"right\"");
+			const auto color = CheckMenuColor(L, 6, 9);
+			const auto font = CheckFont(L, 7);
+			const auto area = CheckArea(L, 1);
+			luaL_checkstring(L, 5);
+			MenuCanvas(L).Text(area, CheckString(L, 5), font, color, middle ? Canvas::Align::MIDDLE : right ? Canvas::Align::RIGHT : Canvas::Align::LEFT);
+			return 0;
+		}
+
+		// bxt.menu.text_width(text [, font])
+		static int MenuTextWidth(lua_State* L)
+		{
+			const auto font = CheckFont(L, 2);
+			luaL_checkstring(L, 1);
+			lua_pushnumber(L, Tools(L).TextWidth(CheckString(L, 1), font));
+			return 1;
+		}
+
+		// bxt.menu.circle(x, y, diameter, color [, opacity]), around this point.
+		static int MenuCircle(lua_State* L)
+		{
+			const float x = MenuNumber(luaL_checknumber(L, 1)), y = MenuNumber(luaL_checknumber(L, 2)), diameter = MenuNumber(luaL_checknumber(L, 3));
+			if (diameter != 10 && diameter != 14)
+				luaL_argerror(L, 3, "circles are 10 or 14 wide");
+			MenuCanvas(L).Circle(x, y, diameter, CheckMenuColor(L, 4, 5));
+			return 0;
+		}
+
+		// bxt.menu.icon(x, y, width, height, name, color [, opacity]), in the middle of this area.
+		static int MenuIcon(lua_State* L)
+		{
+			const auto name = luaL_checkstring(L, 5);
+			const auto icon = IconByName(name);
+			if (icon == Icon::COUNT)
+				luaL_error(L, "there's no icon called \"%s\"", name);
+			MenuCanvas(L).DrawIcon(CheckArea(L, 1), icon, CheckMenuColor(L, 6, 7));
+			return 0;
+		}
+
+		// bxt.menu.clip(x, y, width, height). Nothing is drawn outside of it until bxt.menu.unclip().
+		static int MenuClip(lua_State* L)
+		{
+			MenuCanvas(L).PushClip(CheckArea(L, 1));
+			return 0;
+		}
+
+		static int MenuUnclip(lua_State* L)
+		{
+			MenuCanvas(L).PopClip();
+			return 0;
+		}
+
+		// bxt.menu.mouse(), like bxt.mouse.position() but for these places.
+		static int MenuMouse(lua_State* L)
+		{
+			int x, y;
+			if (!Self(L).manager.GetMouse().Position(Self(L), x, y))
+				return 0;
+			const float scale = Tools(L).Scale();
+			lua_pushnumber(L, x / scale);
+			lua_pushnumber(L, y / scale);
 			return 2;
 		}
 
@@ -1202,6 +1348,19 @@ namespace Plugins
 				{ "position", MousePosition },
 				{ nullptr, nullptr },
 			};
+			static const luaL_Reg menu[] = {
+				{ "look", MenuLook },
+				{ "fill", MenuFill },
+				{ "border", MenuBorder },
+				{ "text", MenuText },
+				{ "text_width", MenuTextWidth },
+				{ "circle", MenuCircle },
+				{ "icon", MenuIcon },
+				{ "clip", MenuClip },
+				{ "unclip", MenuUnclip },
+				{ "mouse", MenuMouse },
+				{ nullptr, nullptr },
+			};
 			static const luaL_Reg bxt[] = {
 				{ "print", Print },
 				{ "run", Run },
@@ -1253,6 +1412,10 @@ namespace Plugins
 			luaL_register(L, nullptr, mouse);
 			lua_setreadonly(L, -1, true);
 			lua_setfield(L, -2, "mouse");
+			lua_createtable(L, 0, 10);
+			luaL_register(L, nullptr, menu);
+			lua_setreadonly(L, -1, true);
+			lua_setfield(L, -2, "menu");
 			lua_setglobal(L, "bxt");
 
 			lua_pushcfunction(L, Print, "print");

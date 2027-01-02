@@ -1,0 +1,143 @@
+// [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
+#include "../stdafx.hpp"
+
+#include "menu_tools.hpp"
+
+namespace Plugins
+{
+	const Color MenuTools::BORDER = { 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 };
+	const Color MenuTools::DIVIDER = { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 };
+	const Color MenuTools::BAD = { 1, 148 / 255.0f, 139 / 255.0f, 1 };
+
+	MenuTools::MenuTools(IEngine& engine, const std::filesystem::path& folder)
+		: settings(engine, folder / "menus.json")
+		, engine(engine)
+	{
+	}
+
+	void MenuTools::Update(bool at_once)
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (changing || (!at_once && last_check && now - *last_check < std::chrono::seconds(1)))
+			return;
+		last_check = now;
+		settings.Update();
+	}
+
+	float MenuTools::Scale() const
+	{
+		const auto screen = engine.Screen();
+		return settings.values.size ? settings.values.size / 100.0f : MenuScale(screen.width, screen.height);
+	}
+
+	Color MenuTools::Background() const
+	{
+		auto color = settings.values.background;
+		color.a = 1 - settings.values.transparency / 100.0f;
+		return color;
+	}
+
+	std::shared_ptr<const Atlas> MenuTools::GetAtlas()
+	{
+		const float scale = Scale();
+		const int text_size = settings.values.text_size;
+		if (!atlas || atlas->Scale() != scale || atlas->TextSize() != text_size) {
+			atlas = std::make_shared<const Atlas>(scale, text_size);
+			++version;
+		}
+		return atlas;
+	}
+
+	float MenuTools::TextWidth(const std::string& text, Font font)
+	{
+		return Canvas(*GetAtlas()).TextWidth(text, font);
+	}
+
+	MenuTools::Drawing MenuTools::Start()
+	{
+		const auto now = GetAtlas();
+		return { now, version, Canvas(*now) };
+	}
+
+	void MenuTools::Show(Drawing& drawing)
+	{
+		if (!drawing.canvas.Vertices().empty())
+			engine.DrawPicture(drawing.atlas->GetPicture(), drawing.version, drawing.canvas.Vertices());
+		drawing.canvas.Clear();
+	}
+
+	Canvas& MenuTools::Open(const Plugin& plugin)
+	{
+		auto it = drawings.find(&plugin);
+		if (it == drawings.end()) {
+			Update();
+			it = drawings.emplace(&plugin, Start()).first;
+		}
+		return it->second.canvas;
+	}
+
+	Canvas* MenuTools::Find(const Plugin& plugin)
+	{
+		const auto it = drawings.find(&plugin);
+		return it != drawings.end() ? &it->second.canvas : nullptr;
+	}
+
+	void MenuTools::Show(const Plugin& plugin)
+	{
+		const auto it = drawings.find(&plugin);
+		if (it != drawings.end())
+			Show(it->second);
+	}
+
+	void MenuTools::Close(const Plugin& plugin, bool show)
+	{
+		if (show)
+			Show(plugin);
+		drawings.erase(&plugin);
+	}
+
+	float MenuNumber(double number)
+	{
+		constexpr double MOST = 100000;
+		return number == number ? static_cast<float>(std::max(std::min(number, MOST), -MOST)) : 0;
+	}
+
+	bool ColorByName(const MenuTools& tools, const std::string& name, Color& color)
+	{
+		const auto& look = tools.settings.values;
+		if (name.empty() || name[0] == '#') {
+			if (name.size() != 9)
+				return ColorFromText(name, color);
+			if (!ColorFromText(name.substr(0, 7), color) || !std::isxdigit(static_cast<unsigned char>(name[7])) || !std::isxdigit(static_cast<unsigned char>(name[8])))
+				return false;
+			color.a = std::strtoul(name.c_str() + 7, nullptr, 16) / 255.0f;
+			return true;
+		}
+		const std::pair<const char*, Color> colors[] = {
+			{ "accent", look.accent }, { "background", tools.Background() }, { "title", look.title }, { "control", look.control }, { "text", look.text },
+			{ "gray_text", look.gray_text }, { "border", MenuTools::BORDER }, { "divider", MenuTools::DIVIDER }, { "error", MenuTools::BAD },
+		};
+		for (const auto& [known, value] : colors)
+			if (name == known) {
+				color = value;
+				return true;
+			}
+		return false;
+	}
+
+	Font FontByName(const std::string& name)
+	{
+		return name == "normal" ? Font::MEDIUM : name == "bold" ? Font::MEDIUM_BOLD : name == "small" ? Font::SMALL : name == "small_bold" ? Font::SMALL_BOLD
+			: name == "title" ? Font::TITLE : name == "large" ? Font::LARGE : Font::COUNT;
+	}
+
+	Icon IconByName(const std::string& name)
+	{
+		static constexpr const char* NAMES[] = {
+			"close", "down", "pin", "lock", "unlock", "play", "pause", "back", "forward", "previous", "next", "folder", "record", "plus", "minus", "check",
+		};
+		static_assert(std::size(NAMES) == static_cast<size_t>(Icon::COUNT));
+		return static_cast<Icon>(std::find(std::begin(NAMES), std::end(NAMES), name) - std::begin(NAMES));
+	}
+}
+// [Plugins] Added end.

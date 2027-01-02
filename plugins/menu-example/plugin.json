@@ -1,5 +1,6 @@
 {
-	"version": "1.0",
+	"version": "2.0",
 	"description": "An example of a menu with the mouse. Open it with bxt_menu_example.",
-	"api": 10
+	"menu": "bxt_menu_example",
+	"api": 11
 }

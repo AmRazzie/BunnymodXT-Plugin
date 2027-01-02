@@ -1,7 +1,7 @@
 // [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
 #pragma once
 
-#include <chrono>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -11,7 +11,7 @@
 
 #include "canvas.hpp"
 #include "manager.hpp"
-#include "menu_settings.hpp"
+#include "menu_tools.hpp"
 
 namespace Plugins
 {
@@ -22,7 +22,7 @@ namespace Plugins
 	class PluginsMenu
 	{
 	public:
-		PluginsMenu(Manager& manager, const std::filesystem::path& folder);
+		explicit PluginsMenu(Manager& manager);
 		~PluginsMenu();
 
 		// Without a value it changes to the other one.
@@ -35,6 +35,8 @@ namespace Plugins
 		const Plugin& Owner() const { return *owner; }
 		void OnKey(const std::string& name, Mouse::Key& key);
 		void Close();
+		// The game is about to do what this key does. Returns true if the player has pressed it to choose it for the menu.
+		bool TakeBinding(const std::string& key, const char* binding);
 
 	private:
 		using Area = Canvas::Area;
@@ -75,6 +77,8 @@ namespace Plugins
 		void EndEdit(bool keep);
 		void EditKey(const std::string& name);
 		void Press();
+		void ChooseKey(const std::string& name, Mouse::Key& key);
+		void UseChosenKey();
 
 		// The parts of the menu. They use the canvas of this frame.
 		void DrawWindow(float screen_width, float screen_height);
@@ -82,9 +86,12 @@ namespace Plugins
 		void DrawPlugin(const Area& area, const Manager::Listed& plugin);
 		void DrawOptions(const Area& area);
 		void DrawQuestion(float screen_width, float screen_height);
+		void DrawEdges(float screen_width, float screen_height); // For changing the size of the window.
 		void DrawList(List& list, const Area& area, const std::vector<Row>& rows);
 
 		// Building blocks.
+		// How much higher everything with text has to be than with the normal size of text.
+		float Extra() const { return std::max(std::round((tools.settings.values.text_size - 13) * 1.4f), 0.0f); }
 		bool Over(const Area& area) const;
 		void Click(const Area& area, std::function<void()> click);
 		void Help(const Area& area, const std::string& text);
@@ -101,10 +108,7 @@ namespace Plugins
 		Manager& manager;
 		IEngine& engine;
 		const std::unique_ptr<Plugin> owner;
-		MenuSettingsFile settings;
-		std::unique_ptr<Atlas> atlas;
-		int version = 0; // Of the picture in the atlas.
-		std::chrono::steady_clock::time_point last_check;
+		MenuTools& tools;
 
 		bool open = false;
 		std::vector<Manager::Listed> plugins;
@@ -115,6 +119,12 @@ namespace Plugins
 		std::optional<Edit> edit;
 		std::optional<Question> question;
 		bool shift = false;
+		struct Choosing
+		{
+			std::string key; // Empty until the player presses one.
+			std::optional<std::string> binding; // What it does now, if that's known.
+		};
+		std::optional<Choosing> choosing;
 
 		struct Sliding
 		{

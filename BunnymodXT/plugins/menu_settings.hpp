@@ -1,6 +1,7 @@
 // [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -12,14 +13,16 @@ namespace Plugins
 	// How menus look and behave. The player can change it in the Plugins menu, and in a text file.
 	struct MenuSettings
 	{
-		static constexpr int MIN_SIZE = 100, MAX_SIZE = 200, SIZE_STEP = 25;
-		static constexpr int MIN_ROW = 22, MAX_ROW = 36;
-		static constexpr int MAX_TRANSPARENCY = 80;
-		static constexpr float MIN_SPEED = 0.2f, MAX_SPEED = 4;
+		static constexpr int MIN_SIZE = 75, MAX_SIZE = 300, SIZE_STEP = 25;
+		static constexpr int MIN_TEXT = 10, MAX_TEXT = 20;
+		static constexpr int MIN_ROW = 18, MAX_ROW = 60;
+		static constexpr int MAX_TRANSPARENCY = 95;
+		static constexpr int MIN_WIDTH = 520, MAX_WIDTH = 2000, MIN_HEIGHT = 360, MAX_HEIGHT = 2000;
+		static constexpr float MIN_SPEED = 0.1f, MAX_SPEED = 10;
 
 		int size = 0; // In percent. 0 is the one that fits the window, see MenuScale().
-		int text_size = 13; // Or 12.
-		int row_height = 26;
+		int text_size = 13;
+		int row_height = 26; // See RowHeight().
 		int transparency = 4; // In percent.
 		float cursor_speed = 1;
 
@@ -32,10 +35,17 @@ namespace Plugins
 
 		// Where the Plugins menu is, as a part of the free room: 0 is at the left or the top, and 1 at the right or the bottom.
 		float x = 0.03f, y = 0.15f;
+		int width = 650, height = 514; // For a size of 100%. It's never bigger than the screen.
+
+		// High enough for the text.
+		int RowHeight() const { return std::max(row_height, text_size + 5); }
 
 		bool operator==(const MenuSettings& other) const;
 		bool operator!=(const MenuSettings& other) const { return !(*this == other); }
 	};
+
+	// From a text like #FFB01A. Returns false if it isn't a color.
+	bool ColorFromText(const std::string& text, Color& color);
 
 	// Keeps the settings in a file. When the player saves the file in another program, they change in the game too.
 	class MenuSettingsFile
