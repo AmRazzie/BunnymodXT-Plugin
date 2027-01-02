@@ -81,7 +81,7 @@ namespace Plugins
 		std::array<Place, static_cast<size_t>(Icon::COUNT)> icons;
 	};
 
-	// 1 in windows smaller than 1600x900, 1.25 up to 2560x1440, and 1.75 in 3840x2160. It's always a step of a quarter, so
+	// 1 up to 1920x1080, 1.25 in 2560x1440, and 1.75 in 3840x2160. It's always a step of a quarter, so
 	// that text is drawn in the size it was made for.
 	float MenuScale(int screen_width, int screen_height);
 

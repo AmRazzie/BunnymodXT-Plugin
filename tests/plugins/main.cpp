@@ -3563,8 +3563,8 @@ static void TestCanvas()
 	CHECK(MenuScale(640, 480) == 1);
 	CHECK(MenuScale(1280, 720) == 1);
 	CHECK(MenuScale(1360, 768) == 1);
-	CHECK(MenuScale(1600, 900) == 1.25f);
-	CHECK(MenuScale(1920, 1080) == 1.25f);
+	CHECK(MenuScale(1600, 900) == 1);
+	CHECK(MenuScale(1920, 1080) == 1);
 	CHECK(MenuScale(2560, 1440) == 1.25f);
 	CHECK(MenuScale(3840, 2160) == 1.75f);
 
@@ -3641,7 +3641,7 @@ static void TestTestPanel()
 	engine.screen = { 1360, 768, 10 };
 	panel.Draw();
 	CHECK(engine.picture_versions.size() == 1);
-	engine.screen = { 1920, 1080, 10 };
+	engine.screen = { 2560, 1440, 10 };
 	panel.mode = TestPanel::Mode::MEDIUM_TEXT;
 	panel.Draw();
 	CHECK(engine.picture_versions.size() == 2);

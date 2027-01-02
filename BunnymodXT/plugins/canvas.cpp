@@ -149,8 +149,7 @@ namespace Plugins
 	{
 		constexpr float GROWTH = 0.625f; // 1.25 at 2560x1440, where a row is about as high as in the menus of Studio 2.63.
 		const float ratio = std::min(screen_width / 1280.0f, screen_height / 720.0f);
-		const float least = ratio >= 1.25f ? 1.25f : 1.0f;
-		return std::min(std::max(std::floor(ratio * GROWTH * QUARTER) / QUARTER, least), 2.0f);
+		return std::min(std::max(std::floor(ratio * GROWTH * QUARTER) / QUARTER, 1.0f), 2.0f);
 	}
 
 	std::vector<int> Letters(const std::string& text)
