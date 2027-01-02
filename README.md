@@ -36,7 +36,7 @@ Files with changed lines:
 | `BunnymodXT/modules/ClientDLL.cpp`, `BunnymodXT/modules/ClientDLL.hpp` | The hook of `HUD_AddEntity` ignores calls from the client library itself, which crashed Gunman Chronicles | Runs plugins every frame, and when drawing the HUD and the world, and draws the menu of the plugin system |
 | `BunnymodXT/runtime_data.hpp` | `PluginStatus` at the end of the types of data in demos | The name, version and hash of a plugin in a demo |
 | `CMakeLists.txt` | Links with Luau, and with `dl` on Linux | Builds Luau, the plugin system and its tests, and names the DLL `BunnymodXT-Plugin.dll` |
-| `.github/workflows/main.yml` | The name of the DLL and its downloads | |
+| `.github/workflows/main.yml` | The name of the DLL and its downloads, and where the Flatpak build keeps its tools, so that it works on all of GitHub's computers | |
 | `tests/tas/example-windows-launcher.bat`, `tests/tas/README.md` | The name of the DLL | |
 | `README.md` | The title | The Plugins section |
 
