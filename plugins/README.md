@@ -33,7 +33,7 @@ Older versions had an `unloaded` list instead. It's converted the first time the
 
 Close the menu of another plugin first if that plugin moves its pointer itself, without the plugin system.
 
-Under Options you can change how big the menus are, and how they look, such as how see-through they are, how round the corners are, whether dragged menus snap or stay on a grid, and the top bar. **Reset menu positions** puts all menus back: full menus start at the top left and pinned menus at the top right. This is saved in `bxt_plugins/menus.json`, which also has the colors. You can change that file in a text editor while the game is running, and the menu changes when you save it. If you delete the file, everything is normal again.
+Under Options you can change how big the menus are, and how they look, such as how see-through they are, how round the corners are, whether dragged menus snap or stay on a grid, and the top bar. **Reset menu positions** puts all menus back: full menus start at the top left and pinned menus at the top right. The opacity sliders say how solid menus are: 100 is solid, and the lower the number, the more of the game you see through them. This is saved in `bxt_plugins/menus.json`, which also has the colors. You can change that file in a text editor while the game is running, and the menu changes when you save it. If you delete the file, everything is normal again.
 
 ### Hiding HUDs and turning keybinds off
 

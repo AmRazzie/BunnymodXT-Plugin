@@ -38,7 +38,7 @@ namespace Plugins
 			pointer_y = y / scale;
 		}
 
-		const float alpha = look.top_bar_transparency < 0 ? tools.Background().a : 1 - look.top_bar_transparency / 100.0f;
+		const float alpha = look.top_bar_opacity < 0 ? tools.Background().a : std::max(look.top_bar_opacity, static_cast<int>(MenuSettings::MIN_OPACITY)) / 100.0f;
 		const Color back = { 13 / 255.0f, 14 / 255.0f, 17 / 255.0f, alpha };
 		const Color chosen = { back.r + (look.accent.r - back.r) * 0.2f, back.g + (look.accent.g - back.g) * 0.2f,
 			back.b + (look.accent.b - back.b) * 0.2f, 1 };

@@ -25,11 +25,11 @@ namespace Plugins
 			{ "size", &MenuSettings::size, 0, MenuSettings::MAX_SIZE, "The size of the menus in percent, from 75 to 300 in steps of 25. 0 fits your resolution." },
 			{ "text_size", &MenuSettings::text_size, MenuSettings::MIN_TEXT, MenuSettings::MAX_TEXT, "The size of the text, from 10 to 20." },
 			{ "row_height", &MenuSettings::row_height, MenuSettings::MIN_ROW, MenuSettings::MAX_ROW, "The height of each row, from 18 to 60. Rows are always high enough for the text." },
-			{ "transparency", &MenuSettings::transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through the menus, from 0 to 95 percent." },
-			{ "pinned_transparency", &MenuSettings::pinned_transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through pinned menus, from 0 to 95 percent." },
-			{ "header_share", &MenuSettings::header_share, 0, MenuSettings::MAX_SHARE, "How see-through headers are, in percent of transparency. 100 is like the background and 0 is solid.\n\t// For example, 50 with a transparency of 80 gives headers that are 40 percent see-through. Text is always solid." },
-			{ "button_share", &MenuSettings::button_share, 0, MenuSettings::MAX_SHARE, "The same for buttons, such as 200 for twice as see-through as the background." },
-			{ "pinned_header_share", &MenuSettings::pinned_header_share, 0, MenuSettings::MAX_SHARE, "How see-through the headers of pinned menus are, in percent of pinned_transparency." },
+			{ "opacity", &MenuSettings::opacity, MenuSettings::MIN_OPACITY, MenuSettings::MAX_OPACITY, "How solid the menus are, from 5 to 100 percent. The lower, the more you see the game through them." },
+			{ "pinned_opacity", &MenuSettings::pinned_opacity, MenuSettings::MIN_OPACITY, MenuSettings::MAX_OPACITY, "The same for pinned menus." },
+			{ "header_share", &MenuSettings::header_share, 0, MenuSettings::MAX_SHARE, "How solid headers are, in percent of opacity. 100 is like the background and lower is more see-through.\n\t// For example, 50 with an opacity of 80 gives headers an opacity of 40. Text is always solid." },
+			{ "button_share", &MenuSettings::button_share, 0, MenuSettings::MAX_SHARE, "The same for buttons, such as 120 for buttons that are more solid than the background." },
+			{ "pinned_header_share", &MenuSettings::pinned_header_share, 0, MenuSettings::MAX_SHARE, "How solid the headers of pinned menus are, in percent of pinned_opacity." },
 			{ "pinned_button_share", &MenuSettings::pinned_button_share, 0, MenuSettings::MAX_SHARE, "The same for their buttons." },
 			{ "corner_roundness", &MenuSettings::corner_roundness, 0, MenuSettings::MAX_ROUNDNESS, "How round the corners of menus and buttons are, from 0 (square) to 14." },
 			{ "grid_size", &MenuSettings::grid_size, 0, MenuSettings::MAX_GRID, "Menus that you drag stay on a grid of this size. 0 is no grid." },
@@ -41,7 +41,7 @@ namespace Plugins
 			{ "pin_start_y", &MenuSettings::pin_start_y, 0, MenuSettings::MAX_START, "" },
 			{ "top_bar", &MenuSettings::top_bar, 0, 1, "1 shows the bar at the top while a menu is open, and 0 doesn't." },
 			{ "top_bar_height", &MenuSettings::top_bar_height, MenuSettings::MIN_BAR, MenuSettings::MAX_BAR, "" },
-			{ "top_bar_transparency", &MenuSettings::top_bar_transparency, -1, MenuSettings::MAX_TRANSPARENCY, "From 0 to 95, or -1 for the same as transparency." },
+			{ "top_bar_opacity", &MenuSettings::top_bar_opacity, -1, MenuSettings::MAX_OPACITY, "From 5 to 100, or -1 for the same as opacity." },
 			{ "width", &MenuSettings::width, MenuSettings::MIN_WIDTH, MenuSettings::MAX_WIDTH, "The width of the Plugins menu. You can also pull its edges with the mouse." },
 			{ "height", &MenuSettings::height, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_HEIGHT, "" },
 			{ "cursor_size", &MenuSettings::cursor_size, MenuSettings::MIN_CURSOR, MenuSettings::MAX_CURSOR, "The size of the cursor in percent, from 50 to 300." },
@@ -188,14 +188,36 @@ namespace Plugins
 			values.size = std::max(static_cast<int>(std::lround(static_cast<float>(values.size) / MenuSettings::SIZE_STEP)) * MenuSettings::SIZE_STEP, static_cast<int>(MenuSettings::MIN_SIZE));
 		if (!wrong.empty())
 			engine.Print("The value of " + wrong + " in " + path.filename().u8string() + " isn't right, so it has its normal value.\n");
+		// Files from before the sliders were turned around say how see-through things are, where 0 is solid.
+		// They are turned into how solid things are, so that the menus look the same.
+		const auto old_number = [&](const char* name, int normal) {
+			const auto value = find(name);
+			return value && value->IsNumber() ? static_cast<int>(std::lround(std::max(std::min(value->GetDouble(), 95.0), -1.0))) : normal;
+		};
+		const bool see_through = !find("opacity") && !find("pinned_opacity") && (find("transparency") || find("pinned_transparency"));
+		if (see_through) {
+			const auto turn = [&](const char* name, int& opacity, int& header, int& button) {
+				const int old = std::max(old_number(name, 4), 0);
+				opacity = 100 - old;
+				// The shares were of the transparency, and are now of the opacity.
+				for (int* share : { &header, &button }) {
+					const double part = 100 - std::min(old * *share / 100.0, 95.0);
+					*share = std::min(static_cast<int>(std::lround(part * 100 / opacity)), static_cast<int>(MenuSettings::MAX_SHARE));
+				}
+			};
+			turn("transparency", values.opacity, values.header_share, values.button_share);
+			turn("pinned_transparency", values.pinned_opacity, values.pinned_header_share, values.pinned_button_share);
+			const int bar = old_number("top_bar_transparency", -1);
+			values.top_bar_opacity = bar < 0 ? -1 : 100 - bar;
+		}
 		saved = values;
 		// A file from before pinned menus. Its places for the Plugins menu were the normal ones if nobody moved it, and
 		// it's written again so that the player sees the new settings.
-		const bool before_pins = !find("pinned_transparency");
+		const bool before_pins = !find("pinned_transparency") && !find("pinned_opacity");
 		if (before_pins && std::abs(values.x - 0.03f) < 0.0005f && std::abs(values.y - 0.15f) < 0.0005f)
 			values.x = values.y = -1;
 		// A file that the menus wrote before it had sections gets them too.
-		if (before_pins || (json.rfind(FIRST_LINE, 0) == 0 && json.find(SECTION) == std::string::npos)) {
+		if (before_pins || see_through || (json.rfind(FIRST_LINE, 0) == 0 && json.find(SECTION) == std::string::npos)) {
 			saved.size = -1;
 			Save();
 		}
@@ -223,9 +245,9 @@ namespace Plugins
 		};
 		const Section sections[] = {
 			{ "All menus", { "size", "text_size", "row_height", "corner_roundness", "cursor_size", "cursor_speed" } },
-			{ "Full menus", { "transparency", "header_share", "button_share", "menu_start_x", "menu_start_y" } },
-			{ "Pinned menus", { "pinned_transparency", "pinned_header_share", "pinned_button_share", "pin_start_x", "pin_start_y" } },
-			{ "Top bar", { "top_bar", "top_bar_height", "top_bar_transparency" } },
+			{ "Full menus", { "opacity", "header_share", "button_share", "menu_start_x", "menu_start_y" } },
+			{ "Pinned menus", { "pinned_opacity", "pinned_header_share", "pinned_button_share", "pin_start_x", "pin_start_y" } },
+			{ "Top bar", { "top_bar", "top_bar_height", "top_bar_opacity" } },
 			{ "Dragging menus", { "snap", "snap_distance", "grid_size" } },
 			{ "The Plugins menu", { "width", "height", "x", "y" } },
 			{ "Colors", { "accent_color", "background_color", "title_color", "control_color", "border_color", "text_color", "gray_text_color" } },

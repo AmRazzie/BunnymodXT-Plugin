@@ -3441,7 +3441,7 @@ static void TestMenuExample()
 	auto& manager = *game.manager;
 	FakeMouse::Start(engine);
 	// The places below are from a start at 10 and 48, without snapping.
-	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 18, "snap": 0, "pinned_transparency": 4 })");
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 18, "snap": 0, "pinned_opacity": 96 })");
 	game.Copy("menu-example");
 	TurnOnAll(manager);
 	const auto toggle = [&] { manager.OnCommand({ "bxt_menu_example" }); };
@@ -3746,7 +3746,7 @@ static void TestWindowTitle()
 	auto& manager = *game.manager;
 	auto& mouse = manager.GetMouse();
 	FakeMouse::Start(engine);
-	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 23, "pinned_transparency": 4 })");
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 23, "pinned_opacity": 96 })");
 	game.Write("test/main.lua", R"(
 		local menu = bxt.menu
 		bxt.command("test_menu", function() menu.open(true) bxt.mouse.show() end)
@@ -4195,10 +4195,15 @@ static void TestPluginsMenu()
 	CHECK(count(settings(), "// ---- ") == 7 && count(settings(), "\n\t\"") == 33);
 	CHECK(settings().find("// ---- Full menus ----") < settings().find("\"button_share\""));
 	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
-	game.Write("menus.json", "// How the menus of the plugin system look.\n{ \"size\": 150, \"pinned_transparency\": 19, \"button_share\": 40 }");
+	game.Write("menus.json", "// How the menus of the plugin system look.\n{ \"size\": 150, \"transparency\": 50, \"pinned_transparency\": 19, \"button_share\": 40, \"top_bar_transparency\": 30 }");
 	user.Frame();
 	CHECK(count(settings(), "// ---- ") == 7 && settings().find("\"size\": 150") != std::string::npos
-		&& settings().find("\"pinned_transparency\": 19") != std::string::npos && settings().find("\"button_share\": 40") != std::string::npos);
+		&& settings().find("\"pinned_opacity\": 81") != std::string::npos);
+	// Transparency from before the sliders were turned around becomes opacity, and everything looks the same: buttons
+	// that were 20 percent see-through on a background of 50 are now 160 percent as solid as it.
+	CHECK(settings().find("\"opacity\": 50,") != std::string::npos && settings().find("\"button_share\": 160") != std::string::npos
+		&& settings().find("\"header_share\": 100") != std::string::npos && settings().find("\"top_bar_opacity\": 70") != std::string::npos
+		&& settings().find("transparency\":") == std::string::npos);
 	engine.console.clear();
 
 	// The player changes the file.

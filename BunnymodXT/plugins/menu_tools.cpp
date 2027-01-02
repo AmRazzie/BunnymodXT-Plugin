@@ -32,16 +32,16 @@ namespace Plugins
 	Color MenuTools::Background() const
 	{
 		auto color = settings.values.background;
-		color.a = 1 - settings.values.transparency / 100.0f;
+		color.a = settings.values.opacity / 100.0f;
 		return color;
 	}
 
 	Canvas::Style MenuTools::Style(bool pinned) const
 	{
 		const auto& look = settings.values;
-		const int main = pinned ? look.pinned_transparency : look.transparency;
+		const int main = pinned ? look.pinned_opacity : look.opacity;
 		const auto alpha = [main](int share) {
-			return 1 - std::min(main * share / 100.0f, static_cast<float>(MenuSettings::MAX_TRANSPARENCY)) / 100;
+			return std::max(std::min(main * share / 100.0f, static_cast<float>(MenuSettings::MAX_OPACITY)), static_cast<float>(MenuSettings::MIN_OPACITY)) / 100;
 		};
 		return { Background(), look.title, alpha(100), alpha(pinned ? look.pinned_header_share : look.header_share),
 			alpha(pinned ? look.pinned_button_share : look.button_share), static_cast<float>(look.corner_roundness) };

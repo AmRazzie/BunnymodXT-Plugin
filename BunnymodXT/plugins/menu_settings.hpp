@@ -16,8 +16,8 @@ namespace Plugins
 		static constexpr int MIN_SIZE = 75, MAX_SIZE = 300, SIZE_STEP = 25;
 		static constexpr int MIN_TEXT = 10, MAX_TEXT = 20;
 		static constexpr int MIN_ROW = 18, MAX_ROW = 60;
-		static constexpr int MAX_TRANSPARENCY = 95;
-		static constexpr int MAX_SHARE = 1000; // Of a transparency, in percent.
+		static constexpr int MIN_OPACITY = 5, MAX_OPACITY = 100; // In percent. 100 is solid.
+		static constexpr int MAX_SHARE = 1000; // Of a menu's opacity, in percent.
 		static constexpr int MAX_ROUNDNESS = 14, MAX_GRID = 64, MAX_SNAP = 32, MAX_START = 4000;
 		static constexpr int MIN_BAR = 24, MAX_BAR = 60;
 		static constexpr int MIN_WIDTH = 520, MAX_WIDTH = 2000, MIN_HEIGHT = 360, MAX_HEIGHT = 2000;
@@ -27,9 +27,9 @@ namespace Plugins
 		int size = 0; // In percent. 0 is the one that fits the window, see MenuScale().
 		int text_size = 13;
 		int row_height = 26; // See RowHeight().
-		int transparency = 4; // In percent.
-		int pinned_transparency = 4;
-		// How see-through headers and buttons are, in percent of the transparency of the menu they are in.
+		int opacity = 96; // In percent. The lower, the more of the game shows through.
+		int pinned_opacity = 96;
+		// How solid headers and buttons are, in percent of the opacity of the menu they are in.
 		int header_share = 100, button_share = 100, pinned_header_share = 100, pinned_button_share = 100;
 		int corner_roundness = 7; // Of windows. Buttons are a bit less round.
 		int grid_size = 0; // Dragged menus stay on this grid. 0 is no grid.
@@ -37,7 +37,7 @@ namespace Plugins
 		// Where menus are until the player moves them. Full menus from the top left, and pinned ones from the top right.
 		int menu_start_x = 8, menu_start_y = 8, pin_start_x = 8, pin_start_y = 8;
 		int top_bar = 1, top_bar_height = 30;
-		int top_bar_transparency = -1; // -1 is the same as the menus.
+		int top_bar_opacity = -1; // -1 is the same as the menus.
 		float cursor_speed = 1;
 		int cursor_size = 100; // In percent, of the size that fits the window.
 

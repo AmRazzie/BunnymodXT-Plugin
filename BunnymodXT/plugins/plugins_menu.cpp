@@ -587,13 +587,13 @@ namespace Plugins
 				[&look](float value) { look.row_height = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look, whole](const Area& row) {
-			Slider(row, "Menu transparency", "How much of the game you see through the menus. Text stays solid.", static_cast<float>(look.transparency), 0, MenuSettings::MAX_TRANSPARENCY, 1, whole("%"),
-				[&look](float value) { look.transparency = static_cast<int>(value); });
+			Slider(row, "Menu opacity", "How solid the menus are. Lower lets you see more of the game. Text stays solid.", static_cast<float>(look.opacity), MenuSettings::MIN_OPACITY, MenuSettings::MAX_OPACITY, 1, whole("%"),
+				[&look](float value) { look.opacity = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look, whole](const Area& row) {
-			Slider(row, "Pin transparency", "The same for pinned menus. Headers and buttons can have their own, see bxt_plugins/menus.json.",
-				static_cast<float>(look.pinned_transparency), 0, MenuSettings::MAX_TRANSPARENCY, 1, whole("%"),
-				[&look](float value) { look.pinned_transparency = static_cast<int>(value); });
+			Slider(row, "Pin opacity", "The same for pinned menus. Headers and buttons can have their own, see bxt_plugins/menus.json.",
+				static_cast<float>(look.pinned_opacity), MenuSettings::MIN_OPACITY, MenuSettings::MAX_OPACITY, 1, whole("%"),
+				[&look](float value) { look.pinned_opacity = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look](const Area& row) {
 			Slider(row, "Cursor speed", "How fast the cursor moves in the menus.", look.cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, 0.1f,
@@ -643,10 +643,10 @@ namespace Plugins
 				whole(""), [&look](float value) { look.top_bar_height = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look](const Area& row) {
-			Slider(row, "Top bar transparency", "How much of the game you see through the top bar.", static_cast<float>(look.top_bar_transparency), -1,
-				MenuSettings::MAX_TRANSPARENCY, 1,
+			Slider(row, "Top bar opacity", "How solid the top bar is. Lower lets you see more of the game.", static_cast<float>(look.top_bar_opacity), -1,
+				MenuSettings::MAX_OPACITY, 1,
 				[](float value) { return value < 0 ? std::string("Like menus") : std::to_string(static_cast<int>(value)) + "%"; },
-				[&look](float value) { look.top_bar_transparency = static_cast<int>(value); });
+				[&look](float value) { look.top_bar_opacity = value < 0 ? -1 : std::max(static_cast<int>(value), static_cast<int>(MenuSettings::MIN_OPACITY)); });
 		});
 		const float button = 28 + Extra();
 		DrawList(setting_list, { area.x, area.y + title + 4, area.width, area.height - title - button - 10 }, rows);
@@ -661,7 +661,7 @@ namespace Plugins
 		});
 		const float reset_width = tools.TextWidth("Reset the look of menus", Font::MEDIUM) + 36;
 		Button({ area.x + reset_width + 4, area.y + area.height - button, tools.TextWidth("Reset menu positions", Font::MEDIUM) + 36, button },
-			"Reset menu positions", "Puts all menus back where they start, also the pinned ones. Sizes and transparency stay.",
+			"Reset menu positions", "Puts all menus back where they start, also the pinned ones. Sizes and opacity stay.",
 			[this] { manager.ResetMenuPlaces(); });
 	}
 
