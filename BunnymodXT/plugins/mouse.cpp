@@ -267,45 +267,96 @@ namespace Plugins
 		return client && client->Con_IsVisible && client->Con_IsVisible();
 	}
 
+	std::string Mouse::Name(const Plugin* plugin)
+	{
+		return !plugin ? "nobody" : plugin->built_in ? "the Plugins menu" : plugin->info.name;
+	}
+
+	void Mouse::Log(const std::string& what)
+	{
+		const auto developer = engine.CVarNumber("developer");
+		// Some plugins ask again every frame, so the same line isn't printed twice in a row.
+		if (!developer || *developer == 0 || what == last_log)
+			return;
+		last_log = what;
+		engine.Print("[menus] " + what + "\n");
+	}
+
 	bool Mouse::Show(const Plugin& plugin, float new_speed, std::string& error)
 	{
 		error = Problem(plugin);
 		if (error.empty() && !reader.Hook())
 			error = "the mouse can't be read in this version of the game";
-		if (!error.empty())
+		if (!error.empty() || (owner && owner != &plugin && may_take && !may_take(plugin, *owner, error))) {
+			Log("pointer refused to " + Name(&plugin) + ": " + error);
 			return false;
+		}
 
 		speed = new_speed;
 		lost.erase(std::remove(lost.begin(), lost.end(), &plugin), lost.end());
 		if (owner == &plugin)
 			return true;
+		Log("pointer to " + Name(&plugin) + ", taken from " + Name(owner));
 		if (owner)
 			Lose();
 		owner = &plugin;
-		told.clear();
-		const auto screen = engine.Screen();
-		x = screen.width / 2.0f;
-		y = screen.height / 2.0f;
+		if (std::exchange(keep_place, {}) < std::chrono::steady_clock::now()) {
+			const auto screen = engine.Screen();
+			x = screen.width / 2.0f;
+			y = screen.height / 2.0f;
+		}
 		reader.Start();
 		return true;
 	}
 
 	void Mouse::Hide(const Plugin& plugin)
 	{
-		if (owner == &plugin)
+		if (owner == &plugin) {
+			Log(Name(owner) + " gives the pointer back");
 			owner = nullptr;
+		}
 	}
 
 	void Mouse::Lose()
 	{
+		Log(Name(owner) + " loses the pointer");
 		lost.push_back(owner);
 		owner = nullptr;
+	}
+
+	void Mouse::Close(const Plugin& plugin)
+	{
+		Log(Name(&plugin) + " is asked to close its menu");
+		Hide(plugin);
+		Stay(plugin);
+		lost.push_back(&plugin);
+	}
+
+	void Mouse::Stay(const Plugin& plugin)
+	{
+		lost.erase(std::remove(lost.begin(), lost.end(), &plugin), lost.end());
+	}
+
+	void Mouse::KeepPlace()
+	{
+		keep_place = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+	}
+
+	bool Mouse::Place(int& out_x, int& out_y) const
+	{
+		if (!owner)
+			return false;
+		out_x = static_cast<int>(x);
+		out_y = static_cast<int>(y);
+		return true;
 	}
 
 	void Mouse::Forget(const Plugin& plugin)
 	{
 		Hide(plugin);
 		lost.erase(std::remove(lost.begin(), lost.end(), &plugin), lost.end());
+		for (auto it = told.begin(); it != told.end();)
+			it = it->second == &plugin ? told.erase(it) : std::next(it);
 	}
 
 	bool Mouse::Position(const Plugin& plugin, int& out_x, int& out_y) const
@@ -317,10 +368,10 @@ namespace Plugins
 		return true;
 	}
 
-	void Mouse::TellKey(Key& key)
+	void Mouse::TellKey(const Plugin* plugin, Key& key)
 	{
 		const auto outer = std::exchange(current, &key);
-		tell(owner, Event::KEY, KeyName(key.code).c_str());
+		tell(plugin, Event::KEY, KeyName(key.code).c_str());
 		current = outer;
 	}
 
@@ -331,9 +382,12 @@ namespace Plugins
 			// If the key was already down before the pointer came, the game has to know that it's up.
 			const bool was_kept = kept.erase(code) != 0;
 			const bool was_in_game = in_game.erase(code) != 0;
-			if (told.erase(code) && owner) {
+			const auto pressed = told.find(code);
+			if (pressed != told.end()) {
+				const auto plugin = pressed->second;
+				told.erase(pressed);
 				Key key{ code, false, false };
-				TellKey(key);
+				TellKey(plugin, key);
 			}
 			return was_kept && !was_in_game;
 		}
@@ -357,10 +411,15 @@ namespace Plugins
 		if (!IsMouse(code) && in_game.count(code))
 			return false;
 
+		if (IsMouse(code) && intercept && intercept(code)) {
+			kept[code] = now;
+			return true;
+		}
+
 		const auto had = owner;
-		told.insert(code);
+		told[code] = had;
 		Key key{ code, true, false };
-		TellKey(key);
+		TellKey(had, key);
 		if (code == K_ESCAPE && !key.kept && owner == had && owner)
 			Lose();
 		if (key.kept || code == K_ESCAPE || IsMouse(code)) {
@@ -381,7 +440,7 @@ namespace Plugins
 		reader.Frame();
 	}
 
-	void Mouse::Draw()
+	void Mouse::Draw(int size_percent)
 	{
 		if (!owner || owner->hud_hidden || ConsoleOpen())
 			return;
@@ -392,12 +451,15 @@ namespace Plugins
 			{ 1, 0 }, { 2, 0 }, { 3, 1 }, { 4, 2 }, { 5, 3 }, { 6, 4 }, { 7, 5 }, { 8, 6 }, { 9, 7 }, { 10, 8 }, { 11, 6 }, { 7, 5 },
 			{ 6, 3 }, { 4, 2 }, { 3, 1 }, { 2, 0 },
 		};
-		const int size = std::max(1, engine.Screen().height / 720);
+		const float size = std::max(1, engine.Screen().height / 720) * size_percent / 100.0f;
+		// The edges of the boxes are rounded, so that there are no gaps between them.
+		const auto at = [size](int units) { return static_cast<int>(std::lround(units * size)); };
 		const int left = static_cast<int>(x), top = static_cast<int>(y);
 		for (int i = 0; i < LINES; ++i) {
-			engine.FillBox(left, top + i * size, widths[i].edge * size, size, { 0, 0, 0, 1 });
+			const int y = top + at(i), height = std::max(at(i + 1) - at(i), 1);
+			engine.FillBox(left, y, std::max(at(widths[i].edge), 1), height, { 0, 0, 0, 1 });
 			if (widths[i].inside)
-				engine.FillBox(left + size, top + i * size, widths[i].inside * size, size, { 1, 1, 1, 1 });
+				engine.FillBox(left + at(1), y, std::max(at(1 + widths[i].inside) - at(1), 1), height, { 1, 1, 1, 1 });
 		}
 	}
 

@@ -1662,7 +1662,6 @@ HOOK_DEF_2(ClientDLL, void, __cdecl, HUD_Redraw, float, time, int, intermission)
 		Plugins::Dispatch(Plugins::Event::HUD);
 		Plugins::Dispatch(Plugins::Event::LABELS);
 	}
-	Plugins::DrawMenu();
 	// [Plugins] Added end.
 }
 

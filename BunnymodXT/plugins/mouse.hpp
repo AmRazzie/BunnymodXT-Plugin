@@ -83,6 +83,15 @@ namespace Plugins
 		void Hide(const Plugin& plugin);
 		// Returns false if this plugin doesn't show the pointer.
 		bool Position(const Plugin& plugin, int& x, int& y) const;
+		// Takes the pointer away from this plugin, if it has it, and it gets Event::MOUSE_LOST at the next frame.
+		void Close(const Plugin& plugin);
+		// Forgets that it was going to get that event, because its menu is open again.
+		void Stay(const Plugin& plugin);
+		// The next plugin that shows the pointer gets it where it is now.
+		void KeepPlace();
+		const Plugin* Owner() const { return owner; }
+		// Where the pointer is, also for the bar above menus. Returns false if there's none.
+		bool Place(int& x, int& y) const;
 		// The plugin is unloaded.
 		void Forget(const Plugin& plugin);
 
@@ -98,31 +107,46 @@ namespace Plugins
 		bool TakeKey(int code, bool down);
 
 		void Frame();
-		void Draw();
+		// The size is in percent of the one that fits the window.
+		void Draw(int size_percent);
 		void OnClientInit() { reader.Unhook(); }
 		void OnEngineUnload();
 
 		// The plugin may already be unloaded for Event::MOUSE_LOST.
 		std::function<void(const Plugin* plugin, Event event, const char* text)> tell;
 		std::function<bool()> keys_off;
+		// Whether the first one can take the pointer from the other one.
+		std::function<bool(const Plugin& plugin, const Plugin& owner, std::string& error)> may_take;
+		// A mouse button or the wheel before the owner gets it. Returns true if it's used up.
+		std::function<bool(int code)> intercept;
 
 	private:
 		// Why the plugin can't have the pointer now, or an empty text.
 		std::string Problem(const Plugin& plugin) const;
 		bool ConsoleOpen() const;
+	public:
+		// Prints what happens to the pointer and the menus, while developer is on. It helps to find problems between
+		// plugins.
+		void Log(const std::string& what);
+		static std::string Name(const Plugin* plugin);
+	private:
 		// The plugin gets Event::MOUSE_LOST at the next frame.
 		void Lose();
-		void TellKey(Key& key);
+		void TellKey(const Plugin* plugin, Key& key);
 
 		IEngine& engine;
 		MouseReader reader;
 		const Plugin* owner = nullptr; // The one that shows the pointer.
 		float x = 0, y = 0, speed = 1;
 		std::vector<const Plugin*> lost;
+		std::chrono::steady_clock::time_point keep_place = {}; // Until when.
 		Key* current = nullptr;
+		std::string last_log;
 		std::map<int, std::chrono::steady_clock::time_point> kept; // The keys that are down and not for the game, with their last press.
 		std::set<int> in_game; // The keys that are down for the game.
-		std::set<int> told; // The keys that are down for the owner.
+		// The keys that are down for a plugin, with the one that got the press. It also gets the release, also if it has given
+		// the pointer back since then.
+		std::map<int, const Plugin*> told;
 	};
 
 	// How fast the pointer can be, with 1 as normal.

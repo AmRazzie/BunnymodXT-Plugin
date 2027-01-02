@@ -35,6 +35,7 @@ namespace Plugins
 			const void* owner;
 			void* function;
 			void** next; // Where the plugin keeps the function to call after its own.
+			bool outer; // Is called before all the others, also the ones that come later.
 		};
 
 		// Leaves out the plugins that skip returns true for, until it's called again.
@@ -54,7 +55,8 @@ namespace Plugins
 	{
 	public:
 		// Returns false if there's no such hook in this version of Bunnymod XT, or the owner already has one there.
-		static bool Add(const void* owner, const std::string& name, void* function, void** next);
+		// An outer one is called before the other detours, so what it does after calling the next one comes last.
+		static bool Add(const void* owner, const std::string& name, void* function, void** next, bool outer = false);
 		static bool Remove(const void* owner, const std::string& name);
 		static void RemoveAll(const void* owner);
 		// The game's function without Bunnymod XT's code, or nullptr if this version of the game doesn't have it or its

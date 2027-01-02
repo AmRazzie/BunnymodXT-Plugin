@@ -17,6 +17,7 @@ local drag -- What to do with the pointer while the button is down.
 local function close()
 	open = false
 	drag = nil
+	menu.open(false)
 	bxt.mouse.hide()
 end
 
@@ -25,17 +26,20 @@ bxt.command("bxt_menu_example", function()
 		close()
 		return
 	end
-	-- This also closes the menu of another plugin.
+	-- This closes the menu of another plugin, and puts the bar for switching menus on the screen.
+	menu.open(true)
 	local shown, reason = bxt.mouse.show()
 	if shown then
 		open = true
 	else
+		menu.open(false)
 		print("The menu can't be opened: " .. reason .. ".")
 	end
 end)
 
 -- Esc, hiding the plugin, or another menu.
 bxt.on("mouse_lost", function()
+	menu.open(false)
 	open = false
 	drag = nil
 end)
@@ -117,7 +121,8 @@ local function draw_menu()
 		drag(mouse_x, mouse_y)
 	end
 	x = math.clamp(x, 0, math.max(look.width - WIDTH, 0))
-	y = math.clamp(y, 0, math.max(look.height - height, 0))
+	-- Below the bar.
+	y = math.clamp(y, look.top, math.max(look.height - height, look.top))
 
 	areas = {}
 	menu.fill(x, y, WIDTH, height, "background", 7)

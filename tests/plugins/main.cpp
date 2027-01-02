@@ -988,7 +988,7 @@ static void TestApi()
 		assert(not ok and string.find(err, "requires itself"), err)
 
 		assert(bxt.getcvar("sv_cheats") == "0" and bxt.getcvar("nope") == nil and tonumber(bxt.getcvar("nope")) == nil)
-		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 11)
+		assert(bxt.build() == 6153 and bxt.time() == 12.5 and bxt.map() == "c1a0" and bxt.plugin == "test" and bxt.api == 12)
 		local clock = bxt.clock()
 		assert(clock > 0 and bxt.clock() >= clock)
 		local seconds, running = bxt.timer()
@@ -2077,6 +2077,15 @@ static void TestHooks()
 	HookPoints::RemoveAll(&first);
 	ClientDLL::HOOKED_Count();
 	CHECK(client.count == 3);
+
+	// An outer detour is called first, also when other ones come after it.
+	CHECK(HookPoints::Add(&first, "client:Add", reinterpret_cast<void*>(a), reinterpret_cast<void**>(&next_a), true));
+	CHECK(add(&second, "client:Add", b, &next_b));
+	CHECK(ClientDLL::HOOKED_Add(-2, 3) == 0);
+	HookPoints::RemoveAll(&second);
+	CHECK(ClientDLL::HOOKED_Add(2, 3) == 51);
+	HookPoints::RemoveAll(&first);
+	CHECK(ClientDLL::HOOKED_Add(2, 3) == 50);
 }
 
 static int (BXT_CALL *original_a)(int);
@@ -3210,8 +3219,18 @@ static void TestMouse()
 	run("wrong");
 	CHECK(engine.Has("the speed must be from 0.05 to 20"));
 	engine.boxes.clear();
-	manager.GetMouse().Draw();
+	manager.GetMouse().Draw(100);
 	CHECK(engine.boxes.size() > 16 && std::abs(engine.boxes[0].x - 40) <= 1);
+	const auto height = [&] {
+		int bottom = 0;
+		for (const auto& box : engine.boxes)
+			bottom = std::max(bottom, box.y + box.height);
+		return bottom - engine.boxes[0].y;
+	};
+	const int normal = height();
+	engine.boxes.clear();
+	manager.GetMouse().Draw(200);
+	CHECK(height() == 2 * normal);
 	engine.console.clear();
 
 	// Keys that the plugin wants, and others.
@@ -3241,7 +3260,7 @@ static void TestMouse()
 	// A plugin that closes the menu with a key, which is held down for a while.
 	key('x', 1);
 	CHECK(said("menu x true\n"));
-	CHECK(key('x', 1).empty() && key('x', 0).empty() && said(""));
+	CHECK(key('x', 1).empty() && key('x', 0).empty() && said("menu x false\n"));
 	CHECK(key('x', 1) == "bxt_menu show\n");
 	key('x', 0);
 
@@ -3251,7 +3270,7 @@ static void TestMouse()
 	CHECK(key(K_ESCAPE, 1).empty() && said("menu escape true\n"));
 	run("position");
 	CHECK(said("\n"));
-	CHECK(key(K_ESCAPE, 1).empty() && key(K_ESCAPE, 0).empty() && said(""));
+	CHECK(key(K_ESCAPE, 1).empty() && key(K_ESCAPE, 0).empty() && said("menu escape false\n"));
 	manager.Dispatch(Event::FRAME);
 	CHECK(said("menu lost\n"));
 	CHECK(key(K_ESCAPE, 1) == "escape\n");
@@ -3360,7 +3379,7 @@ static void TestMouse()
 	key(K_ESCAPE, 1);
 	key(K_ESCAPE, 0);
 	manager.Dispatch(Event::FRAME);
-	CHECK(said("escape 1 1 320 240\nlost\n"));
+	CHECK(said("escape 1 1 320 240\nescape 0 0 0 0\nlost\n"));
 	manager.OnCommand({ "bxt_native_menu" });
 	manager.OnCommand({ "bxt_native_menu", "hide" });
 	CHECK(key('k', 1) == "kill\n");
@@ -3951,13 +3970,13 @@ static void TestPluginsMenu()
 	menu.Toggle(false);
 	game.Write("menus.json", "{}");
 
-	// Choosing the key of the menu, which is row 10 of the options.
+	// Choosing the key of the menu, which is row 11 of the options.
 	menu.Toggle(true);
 	user.Frame();
 	user.Click(left + 40, plugin_y(0));
 	user.Ran();
 	const auto choose = [&](int code) {
-		user.Click(left + 650 - 60, option(10));
+		user.Click(left + 650 - 60, option(11));
 		user.Key(code);
 		user.Frame();
 		return user.Ran();
@@ -4009,12 +4028,12 @@ static void TestPluginsMenu()
 	menu.Toggle(false);
 
 	// A plugin takes the pointer, and the level ends.
-	game.Write("alpha/main.lua", "bxt.command('alpha_show', function() bxt.mouse.show() end)");
+	game.Write("alpha/main.lua", "bxt.command('alpha_menu', function() bxt.mouse.show() end)");
 	manager.SetKeys(true);
 	manager.Load("alpha");
 	menu.Toggle(true);
 	user.Frame();
-	manager.OnCommand({ "alpha_show" });
+	manager.OnCommand({ "alpha_menu" });
 	menu.Draw();
 	user.Frame();
 	CHECK(!menu.IsOpen());
@@ -4044,6 +4063,161 @@ static void MeasureTime()
 	const std::chrono::duration<double, std::micro> time = std::chrono::steady_clock::now() - start;
 	CHECK(!engine.texts.empty());
 	std::cout << "Listing 900 entities: " << time.count() / FRAMES << " microseconds per frame\n";
+}
+
+// The bar for switching menus, and that only one menu is open at a time.
+static void TestMenuBar()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& mouse = manager.GetMouse();
+	FakeMouse::Start(engine);
+	engine.screen = { 1280, 720, 10 };
+	// Two plugins that tell when their menu is open, and an older one that doesn't.
+	const std::string menu = R"(
+		local name = bxt.plugin
+		local open = false
+		local function close()
+			open = false
+			bxt.menu.open(false)
+			bxt.mouse.hide()
+		end
+		bxt.command(name .. '_menu', function(what)
+			if what == 'pins' then print(bxt.mouse.show()) return end
+			if open then close() return end
+			print(name, bxt.menu.open(true))
+			open = bxt.mouse.show()
+		end)
+		bxt.on('key', function(key, down)
+			print(name, key, down)
+			if key == 'mouse3' and down then bxt.mouse.hide() end
+		end)
+		bxt.on('mouse_lost', function() print(name, 'lost') open = false bxt.menu.open(false) end)
+		bxt.on('hud', function() end)
+	)";
+	const std::string old = R"(
+		bxt.command('old_menu', function() bxt.mouse.show() end)
+		bxt.command('old_pins', function() print(bxt.mouse.show()) end)
+		bxt.on('mouse_lost', function() print('old lost') end)
+		bxt.on('hud', function() end)
+	)";
+	for (const std::string name : { "alpha", "beta" }) {
+		game.Write(name + "/main.lua", menu);
+		game.Write(name + "/plugin.json", "{ \"api\": 12, \"menu\": \"" + name + "_menu\" }");
+	}
+	game.Write("gamma/main.lua", old);
+	game.Write("gamma/plugin.json", "{ \"api\": 11, \"menu\": \"old_menu\", \"title\": \"The old one\" }");
+	TurnOnAll(manager);
+	const auto frame = [&] { manager.Dispatch(Event::FRAME); manager.DrawOverlay(); };
+	const auto current = [&] { const auto plugin = manager.CurrentMenu(); return plugin ? plugin->info.name : std::string("none"); };
+	const auto run = [&](const std::string& command) { manager.OnCommand({ command }); frame(); };
+	const auto button = [&](int code) { mouse.TakeKey(code, true); mouse.TakeKey(code, false); };
+
+	const auto items = manager.MenuItems();
+	CHECK(items.size() == 4 && items[0].title == "Plugins" && items[1].title == "Alpha" && items[3].title == "The old one");
+	frame();
+	CHECK(current() == "none" && engine.picture_vertices.empty());
+
+	run("alpha_menu");
+	CHECK(current() == "alpha" && !engine.picture_vertices.empty());
+	// Opening another one closes it, also without the pointer.
+	mouse.Hide(*manager.CurrentMenu());
+	engine.console.clear();
+	run("beta_menu");
+	CHECK(current() == "beta" && engine.Has("alpha lost"));
+	// Pins can't take the pointer from an open menu.
+	engine.console.clear();
+	manager.OnCommand({ "alpha_menu", "pins" });
+	CHECK(engine.Has("false the menu of another plugin has the pointer") && current() == "beta");
+
+	// The bar: the pointer goes from the middle to the tab of the first one, which is after "Plugins".
+	const auto tab = [&](int index) {
+		auto& tools = manager.GetMenuTools();
+		float x = 6;
+		const auto all = manager.MenuItems();
+		for (int i = 0; i <= index; ++i) {
+			const float width = tools.TextWidth(all[i].title, Font::MEDIUM_BOLD) + 24;
+			x += i == index ? width / 2 : width;
+		}
+		return static_cast<int>(x);
+	};
+	const auto point = [&](int x, int y) {
+		int now_x = 0, now_y = 0;
+		CHECK(mouse.Place(now_x, now_y));
+		FakeMouse::right = x - now_x;
+		FakeMouse::down = y - now_y;
+		FakeMouse::Move();
+		manager.DrawOverlay();
+	};
+	engine.console.clear();
+	engine.commands_run.clear();
+	point(tab(1), 15);
+	button(K_MOUSE1);
+	// The plugin doesn't get the click, and its menu is asked to close.
+	CHECK(engine.commands_run == std::vector<std::string>{ "alpha_menu" });
+	frame();
+	CHECK(engine.Has("beta lost") && !engine.Has("beta mouse1"));
+	run("alpha_menu");
+	int x = 0, y = 0;
+	CHECK(current() == "alpha" && mouse.Place(x, y) && x == tab(1) && y == 15);
+
+	// The older plugin has the pointer, so it's the current one.
+	engine.commands_run.clear();
+	point(tab(3), 15);
+	button(K_MOUSE1);
+	frame();
+	run("old_menu");
+	CHECK(current() == "gamma" && engine.commands_run == std::vector<std::string>{ "old_menu" });
+	engine.console.clear();
+	run("beta_menu");
+	CHECK(current() == "beta" && engine.Has("old lost"));
+	// An older plugin can't take the pointer from an open menu, only with the command of its menu.
+	engine.console.clear();
+	manager.OnCommand({ "old_pins" });
+	CHECK(engine.Has("false the menu of another plugin has the pointer") && current() == "beta");
+	run("old_menu");
+	CHECK(current() == "gamma" && engine.Has("beta lost"));
+	run("beta_menu");
+
+	// The menu of the plugin system closes the others, and the other way around.
+	manager.GetMenu().Toggle(true);
+	frame();
+	CHECK(current() != "beta" && manager.GetMenu().IsOpen() && manager.CurrentMenu() == &manager.GetMenu().Owner());
+	run("beta_menu");
+	CHECK(current() == "beta" && !manager.GetMenu().IsOpen());
+
+	// Close, at the right.
+	point(1280 - 30, 15);
+	button(K_MOUSE1);
+	frame();
+	CHECK(current() == "none");
+
+	// The release goes to the plugin that got the press, also when it has hidden the pointer in between, and another
+	// one doesn't get it.
+	run("alpha_menu");
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, true);
+	CHECK(engine.Has("alpha mouse3 true") && !mouse.Owner());
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, false);
+	CHECK(engine.Has("alpha mouse3 false"));
+	run("alpha_menu");
+	run("alpha_menu");
+	mouse.TakeKey(K_MOUSE3, true);
+	run("beta_menu");
+	engine.console.clear();
+	mouse.TakeKey(K_MOUSE3, false);
+	CHECK(engine.Has("alpha mouse3 false") && !engine.Has("beta mouse3"));
+	button(K_ESCAPE);
+	frame();
+
+	// When they don't fit, the rest is in a list.
+	engine.screen = { 300, 720, 10 };
+	run("alpha_menu");
+	CHECK(current() == "alpha");
+	manager.SetKeys(false);
+	CHECK(manager.MenuItems().size() == 1);
 }
 
 int main()
@@ -4083,6 +4257,7 @@ int main()
 	TestMenuDrawing();
 	TestCanvas();
 	TestPluginsMenu();
+	TestMenuBar();
 	MeasureTime();
 	std::cout << checks - failures << " of " << checks << " checks passed\n";
 	return failures != 0;

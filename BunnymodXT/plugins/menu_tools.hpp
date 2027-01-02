@@ -31,6 +31,8 @@ namespace Plugins
 		// Sees if the file with the settings has changed, at most once a second unless it has to be now.
 		void Update(bool at_once = false);
 		float Scale() const;
+		// How high the bar above menus is.
+		float BarHeight() const { return 30 + std::max(std::round((settings.values.text_size - 13) * 1.4f), 0.0f); }
 		// The size of the screen for a scale of 1.
 		float Width() const { return engine.Screen().width / Scale(); }
 		float Height() const { return engine.Screen().height / Scale(); }

@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 11
+#define BXT_PLUGIN_API_VERSION 12
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -157,6 +157,8 @@ typedef struct bxt_menu_look
 	float cursor_speed;
 	/* Colors are red, green, blue and opacity, from 0 to 1. The background is as transparent as the player wants it. */
 	float accent[4], background[4], title[4], control[4], text[4], gray_text[4], border[4], divider[4], error[4];
+	/* Since version 12. The bar for switching menus is this high, at the top of the screen. Keep menus below it. */
+	float top;
 } bxt_menu_look;
 
 typedef void (BXT_CALL *bxt_event_fn)(bxt_plugin* plugin, const char* text, void* user);
@@ -426,6 +428,21 @@ typedef struct bxt_api
 	void (BXT_CALL *menu_unclip)(bxt_plugin* plugin);
 	/* Where the pointer is, in units. Can be used at any time. Returns 0 if this plugin doesn't show the pointer. */
 	int (BXT_CALL *menu_mouse)(bxt_plugin* plugin, float* x, float* y);
+
+	/* The function below was added in version 12. Also put "api": 12 in plugin.json. */
+
+	/*
+	 * Tells that the menu of the plugin opens (1) or closes (0). This is only for the full menu, not for things that stay
+	 * on the screen without it, such as pinned buttons. While it's open, there's a bar at the top of the screen for
+	 * switching to the menus of other plugins, which need "menu" in their plugin.json. "title" there is the name on the
+	 * bar, and without it the folder's name is used.
+	 *
+	 * Only one menu is open at a time: opening this one sends BXT_EVENT_MOUSE_LOST to the plugins with another open
+	 * menu, also if they don't have the pointer. Call this before mouse_show(), which returns 0 while another menu has
+	 * the pointer and this one isn't open, so that pinned things don't close it. BXT_EVENT_MOUSE_LOST also means that
+	 * this menu isn't open anymore. Returns 0 if the menu can't be open now, for example because no level is loaded.
+	 */
+	int (BXT_CALL *menu_open)(bxt_plugin* plugin, int open);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

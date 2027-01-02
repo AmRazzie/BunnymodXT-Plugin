@@ -24,7 +24,6 @@ namespace Plugins
 	void Restore();
 	// Opens or closes the menu of the plugin system. Without a value it changes to the other one.
 	void ToggleMenu(std::optional<bool> open = {});
-	void DrawMenu();
 	// Unloads everything before the engine goes away.
 	void OnEngineUnload();
 

@@ -55,6 +55,7 @@ namespace Plugins
 
 		// These run Bunnymod XT's code and the detours of other plugins too, like the detours of native plugins do.
 		void (__cdecl* next_HUD_Init)();
+		void (__cdecl* next_HUD_Redraw)(float, int);
 		void (__cdecl* next_HUD_VidInit)();
 		void (__cdecl* next_CL_Record_f)();
 
@@ -62,6 +63,14 @@ namespace Plugins
 		{
 			manager->OnClientInit();
 			next_HUD_Init();
+		}
+
+		// The bar above menus and the pointer come after everything that the plugins draw, also the ones that draw
+		// after Bunnymod XT's code.
+		void __cdecl HUD_Redraw(float time, int intermission)
+		{
+			next_HUD_Redraw(time, intermission);
+			manager->DrawOverlay();
 		}
 
 		// Called in every level, also when a demo gets to it.
@@ -113,6 +122,7 @@ namespace Plugins
 				RuntimeData::Add(RuntimeData::PluginStatus{ plugin.name, plugin.version, plugin.hash, loaded });
 			};
 			HookPoints::Add(manager, "client:HUD_Init", reinterpret_cast<void*>(&HUD_Init), reinterpret_cast<void**>(&next_HUD_Init));
+			HookPoints::Add(manager, "client:HUD_Redraw", reinterpret_cast<void*>(&HUD_Redraw), reinterpret_cast<void**>(&next_HUD_Redraw), true);
 			HookPoints::Add(manager, "client:HUD_VidInit", reinterpret_cast<void*>(&HUD_VidInit), reinterpret_cast<void**>(&next_HUD_VidInit));
 			HookPoints::Add(manager, "engine:CL_Record_f", reinterpret_cast<void*>(&CL_Record_f), reinterpret_cast<void**>(&next_CL_Record_f));
 			HookKeys(*manager, *engine);
@@ -124,9 +134,6 @@ namespace Plugins
 	{
 		if (manager)
 			manager->Dispatch(event, text);
-		// Above everything that the plugins draw.
-		if (manager && event == Event::LABELS && !manager->GetMenu().IsOpen())
-			manager->GetMouse().Draw();
 	}
 
 	bool AnyLoaded()
@@ -142,12 +149,6 @@ namespace Plugins
 	void ToggleMenu(std::optional<bool> open)
 	{
 		GetManager().GetMenu().Toggle(open);
-	}
-
-	void DrawMenu()
-	{
-		if (manager)
-			manager->GetMenu().Draw();
 	}
 
 	void OnEngineUnload()

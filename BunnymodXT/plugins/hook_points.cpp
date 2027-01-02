@@ -53,7 +53,7 @@ namespace Plugins
 		return nullptr;
 	}
 
-	bool HookPoints::Add(const void* owner, const std::string& name, void* function, void** next)
+	bool HookPoints::Add(const void* owner, const std::string& name, void* function, void** next, bool outer)
 	{
 		const auto point = Find(name);
 		if (!point || !function || !next)
@@ -62,7 +62,11 @@ namespace Plugins
 			if (entry.owner == owner)
 				return false;
 
-		point->detours.push_back({ owner, function, next });
+		// The last one in the list is called first.
+		auto place = point->detours.end();
+		while (!outer && place != point->detours.begin() && (place - 1)->outer)
+			--place;
+		point->detours.insert(place, { owner, function, next, outer });
 		point->Link();
 		return true;
 	}
