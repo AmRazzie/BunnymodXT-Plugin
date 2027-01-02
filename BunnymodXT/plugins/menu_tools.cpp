@@ -5,7 +5,6 @@
 
 namespace Plugins
 {
-	const Color MenuTools::BORDER = { 86 / 255.0f, 91 / 255.0f, 97 / 255.0f, 1 };
 	const Color MenuTools::DIVIDER = { 53 / 255.0f, 56 / 255.0f, 61 / 255.0f, 1 };
 	const Color MenuTools::BAD = { 1, 148 / 255.0f, 139 / 255.0f, 1 };
 
@@ -35,6 +34,23 @@ namespace Plugins
 		auto color = settings.values.background;
 		color.a = 1 - settings.values.transparency / 100.0f;
 		return color;
+	}
+
+	Canvas::Style MenuTools::Style(bool pinned) const
+	{
+		const auto& look = settings.values;
+		const int main = pinned ? look.pinned_transparency : look.transparency;
+		const auto alpha = [main](int share) {
+			return 1 - std::min(main * share / 100.0f, static_cast<float>(MenuSettings::MAX_TRANSPARENCY)) / 100;
+		};
+		return { Background(), look.title, alpha(100), alpha(pinned ? look.pinned_header_share : look.header_share),
+			alpha(pinned ? look.pinned_button_share : look.button_share), static_cast<float>(look.corner_roundness) };
+	}
+
+	MenuWindow::Snapping MenuTools::Snapping(std::vector<Canvas::Area> others) const
+	{
+		const auto& look = settings.values;
+		return { static_cast<float>(look.grid_size), look.snap ? static_cast<float>(look.snap_distance) : 0.0f, BarHeight(), std::move(others) };
 	}
 
 	std::shared_ptr<const Atlas> MenuTools::GetAtlas()
@@ -68,16 +84,41 @@ namespace Plugins
 
 	Canvas& MenuTools::Open(const Plugin& plugin)
 	{
+		const auto pin = pins.find(&plugin);
+		if (pin != pins.end())
+			return pin->second.canvas;
 		auto it = drawings.find(&plugin);
 		if (it == drawings.end()) {
 			Update();
 			it = drawings.emplace(&plugin, Start()).first;
+			it->second.canvas.SetStyle(Style(false));
 		}
 		return it->second.canvas;
 	}
 
+	void MenuTools::BeginPin(const Plugin& plugin)
+	{
+		auto drawing = Start();
+		drawing.canvas.SetStyle(Style(true));
+		pins.erase(&plugin);
+		pins.emplace(&plugin, std::move(drawing));
+	}
+
+	std::shared_ptr<MenuTools::Drawing> MenuTools::EndPin(const Plugin& plugin)
+	{
+		const auto it = pins.find(&plugin);
+		if (it == pins.end())
+			return nullptr;
+		auto drawing = std::make_shared<Drawing>(std::move(it->second));
+		pins.erase(it);
+		return drawing;
+	}
+
 	Canvas* MenuTools::Find(const Plugin& plugin)
 	{
+		const auto pin = pins.find(&plugin);
+		if (pin != pins.end())
+			return &pin->second.canvas;
 		const auto it = drawings.find(&plugin);
 		return it != drawings.end() ? &it->second.canvas : nullptr;
 	}
@@ -115,7 +156,7 @@ namespace Plugins
 		}
 		const std::pair<const char*, Color> colors[] = {
 			{ "accent", look.accent }, { "background", tools.Background() }, { "title", look.title }, { "control", look.control }, { "text", look.text },
-			{ "gray_text", look.gray_text }, { "border", MenuTools::BORDER }, { "divider", MenuTools::DIVIDER }, { "error", MenuTools::BAD },
+			{ "gray_text", look.gray_text }, { "border", look.border }, { "divider", MenuTools::DIVIDER }, { "error", MenuTools::BAD },
 		};
 		for (const auto& [known, value] : colors)
 			if (name == known) {

@@ -1098,6 +1098,80 @@ namespace Plugins
 			return flag;
 		}
 
+		// bxt.menu.pin({ title = ... }) returns a table for a pinned menu that is shown, or nothing.
+		static int PinBegin(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			luaL_checktype(L, 1, LUA_TTABLE);
+			PinOptions options;
+			options.name = WindowText(L, "name");
+			options.title = WindowText(L, "title");
+			options.width = WindowNumber(L, "width");
+			options.height = WindowNumber(L, "height");
+			PinState state;
+			if (!Self(L).manager.GetMenuPins().Begin(Self(L), options, state))
+				return 0;
+			lua_createtable(L, 0, 10);
+			SetField(L, "x", static_cast<double>(state.inside.x));
+			SetField(L, "y", static_cast<double>(state.inside.y));
+			SetField(L, "width", static_cast<double>(state.inside.width));
+			SetField(L, "height", static_cast<double>(state.inside.height));
+			if (state.pointer) {
+				SetField(L, "mouse_x", static_cast<double>(state.x));
+				SetField(L, "mouse_y", static_cast<double>(state.y));
+			}
+			SetField(L, "clicked", static_cast<double>(state.clicked));
+			lua_pushboolean(L, state.held);
+			lua_setfield(L, -2, "held");
+			SetField(L, "wheel", static_cast<double>(state.wheel));
+			return 1;
+		}
+
+		static int PinEnd(lua_State* L)
+		{
+			RequireEvent(L, Event::HUD, "hud");
+			Self(L).manager.GetMenuPins().End(Self(L));
+			return 0;
+		}
+
+		// bxt.menu.pinned([name]) returns whether it's pinned, or nil if it never was either, and its place.
+		static int Pinned(lua_State* L)
+		{
+			const std::string name = luaL_optstring(L, 1, "");
+			auto& pins = Self(L).manager.GetMenuPins();
+			const int pinned = pins.Pinned(Self(L), name);
+			if (pinned < 0)
+				lua_pushnil(L);
+			else
+				lua_pushboolean(L, pinned);
+			float x, y;
+			if (!pins.Place(Self(L), name, x, y))
+				return 1;
+			lua_pushnumber(L, x);
+			lua_pushnumber(L, y);
+			return 3;
+		}
+
+		// bxt.menu.set_pinned(name, pinned [, x, y])
+		static int SetPinned(lua_State* L)
+		{
+			const std::string name = luaL_checkstring(L, 1);
+			luaL_checktype(L, 2, LUA_TBOOLEAN);
+			std::optional<std::pair<float, float>> at;
+			if (!lua_isnoneornil(L, 3))
+				at = { MenuNumber(luaL_checknumber(L, 3)), MenuNumber(luaL_checknumber(L, 4)) };
+			Self(L).manager.GetMenuPins().Set(Self(L), name, lua_toboolean(L, 2) != 0, at);
+			return 0;
+		}
+
+		// bxt.menu.pins_hidden(hidden)
+		static int PinsHidden(lua_State* L)
+		{
+			luaL_checktype(L, 1, LUA_TBOOLEAN);
+			Self(L).pins_hidden = lua_toboolean(L, 1) != 0;
+			return 0;
+		}
+
 		// bxt.menu.window({ title = ... }) returns x, y, width and height of the room inside, and of the room on the title
 		// bar, or nothing.
 		static int MenuWindowBegin(lua_State* L)
@@ -1117,6 +1191,7 @@ namespace Plugins
 			options.footer = WindowFlag(L, "footer", false);
 			options.title_room = WindowNumber(L, "title_room");
 			Canvas::Area inside, title;
+			Self(L).manager.GetMenuPins().End(Self(L));
 			if (!Self(L).manager.GetMenuWindows().Begin(Self(L), options, inside, title))
 				return 0;
 			lua_pushnumber(L, inside.x);
@@ -1431,6 +1506,11 @@ namespace Plugins
 				{ "open", MenuOpen },
 				{ "window", MenuWindowBegin },
 				{ "window_end", MenuWindowEnd },
+				{ "pin", PinBegin },
+				{ "pin_end", PinEnd },
+				{ "pinned", Pinned },
+				{ "set_pinned", SetPinned },
+				{ "pins_hidden", PinsHidden },
 				{ "look", MenuLook },
 				{ "fill", MenuFill },
 				{ "border", MenuBorder },

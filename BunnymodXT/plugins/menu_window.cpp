@@ -2,12 +2,14 @@
 #include "../stdafx.hpp"
 
 #include "menu_window.hpp"
+#include "menu_tools.hpp"
 
 #include <rapidjson/document.h>
 #include <rapidjson/prettywriter.h>
 #include <rapidjson/stringbuffer.h>
 
 #include "manager.hpp"
+#include "menu_pins.hpp"
 #include "plugin.hpp"
 
 namespace Plugins
@@ -32,14 +34,61 @@ namespace Plugins
 		float TitleHeight(const MenuTools& tools) { return 28 + Extra(tools); }
 		float FooterHeight(const MenuTools& tools) { return 8 + 2 * (18 + Extra(tools)); }
 
-		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar)
+		void Snap(float& x, float& y, float width, float height, float screen_width, float screen_height, const Snapping& snapping)
+		{
+			// The nearest one of these places that is close enough, and else the grid.
+			const auto snap = [&](float at, std::vector<float> places) {
+				float best = snapping.grid > 0 ? std::round(at / snapping.grid) * snapping.grid : at;
+				float closest = snapping.distance;
+				for (const float place : places) {
+					const float distance = std::abs(at - place);
+					if (snapping.distance > 0 && distance <= closest) {
+						closest = distance;
+						best = place;
+					}
+				}
+				return best;
+			};
+			std::vector<float> across = { 0, screen_width - width }, down = { 0, snapping.top, screen_height - height };
+			for (const auto& other : snapping.others) {
+				across.insert(across.end(), { other.x, other.x + other.width, other.x - width, other.x + other.width - width });
+				down.insert(down.end(), { other.y, other.y + other.height, other.y - height, other.y + other.height - height });
+			}
+			x = snap(x, std::move(across));
+			y = snap(y, std::move(down));
+		}
+
+		float SnapEdge(float edge, bool horizontal, float screen_size, const Snapping& snapping)
+		{
+			float best = snapping.grid > 0 ? std::round(edge / snapping.grid) * snapping.grid : edge;
+			if (snapping.distance <= 0)
+				return best;
+			float closest = snapping.distance;
+			const auto consider = [&](float place) {
+				if (std::abs(edge - place) <= closest) {
+					closest = std::abs(edge - place);
+					best = place;
+				}
+			};
+			consider(screen_size - EDGE);
+			for (const auto& other : snapping.others) {
+				consider(horizontal ? other.x : other.y);
+				consider(horizontal ? other.x + other.width : other.y + other.height);
+			}
+			return best;
+		}
+
+		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar,
+			float start_x, float start_y)
 		{
 			Canvas::Area window = {};
 			window.width = std::min(std::max(std::min(place.width, limits.max_width), limits.min_width), screen_width - 2 * EDGE);
 			window.height = std::min(std::max(std::min(place.height, limits.max_height), limits.min_height), screen_height - bar - EDGE);
-			window.x = place.x * std::max(screen_width - window.width, 1.0f);
+			window.x = place.x < 0 ? std::max(std::min(start_x, screen_width - window.width), 0.0f)
+				: place.x * std::max(screen_width - window.width, 1.0f);
 			// Below the bar.
-			window.y = std::max(place.y * std::max(screen_height - window.height, 1.0f), bar);
+			window.y = place.y < 0 ? std::max(std::min(bar + start_y, screen_height - window.height), bar)
+				: std::max(place.y * std::max(screen_height - window.height, 1.0f), bar);
 			return window;
 		}
 
@@ -93,8 +142,14 @@ namespace Plugins
 		{
 			const auto& look = tools.settings.values;
 			const float height = TitleHeight(tools);
+			// The background isn't behind the title, so that each is as see-through as the player wants. Both are drawn
+			// as the whole window, cut off, so that the corners fit.
+			canvas.PushClip({ window.x, window.y + height, window.width, window.height - height });
 			canvas.Fill(window, tools.Background(), 7);
-			canvas.Fill({ window.x, window.y, window.width, height }, look.title, 7);
+			canvas.PopClip();
+			canvas.PushClip({ window.x, window.y, window.width, height });
+			canvas.Fill(window, look.title, 7);
+			canvas.PopClip();
 			canvas.Text({ window.x + 10, window.y, std::max(window.width - 60 - room, 0.0f), height }, title, Font::MEDIUM_BOLD, look.text);
 			const auto close = CloseArea(window, height);
 			canvas.DrawIcon(close, Icon::CLOSE, Has(close, pointer_x, pointer_y) ? look.text : look.gray_text);
@@ -110,7 +165,7 @@ namespace Plugins
 		void DrawFrame(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, bool resizable, float pointer_x, float pointer_y)
 		{
 			const auto& look = tools.settings.values;
-			canvas.Border(window, MenuTools::BORDER, 7);
+			canvas.Border(window, look.border, 7);
 			if (!resizable)
 				return;
 			const float right = window.x + window.width, bottom = window.y + window.height;
@@ -150,12 +205,15 @@ namespace Plugins
 			return { part, window, window.x + window.width - pointer_x, window.y + window.height - pointer_y };
 		}
 
-		void Drag::Apply(Place& place, const Limits& limits, float screen_width, float screen_height, float pointer_x, float pointer_y) const
+		void Drag::Apply(Place& place, const Limits& limits, float screen_width, float screen_height, float pointer_x, float pointer_y,
+			const Snapping& snapping) const
 		{
 			const auto part_of = [](float at, float room) { return std::max(std::min(at / std::max(room, 1.0f), 1.0f), 0.0f); };
 			if (part == Part::TITLE) {
-				place.x = part_of(pointer_x - held_x, screen_width - start.width);
-				place.y = part_of(pointer_y - held_y, screen_height - start.height);
+				float x = pointer_x - held_x, y = pointer_y - held_y;
+				Snap(x, y, start.width, start.height, screen_width, screen_height, snapping);
+				place.x = part_of(x, screen_width - start.width);
+				place.y = part_of(y, screen_height - start.height);
 				return;
 			}
 			// The corner at the top left stays where it is.
@@ -163,9 +221,9 @@ namespace Plugins
 				return std::max(std::min({ std::round(size), max, std::floor(room) }), min);
 			};
 			if (part == Part::RIGHT || part == Part::CORNER)
-				place.width = fit(pointer_x + held_x - start.x, limits.min_width, limits.max_width, screen_width - EDGE - start.x);
+				place.width = fit(SnapEdge(pointer_x + held_x, true, screen_width, snapping) - start.x, limits.min_width, limits.max_width, screen_width - EDGE - start.x);
 			if (part == Part::BOTTOM || part == Part::CORNER)
-				place.height = fit(pointer_y + held_y - start.y, limits.min_height, limits.max_height, screen_height - EDGE - start.y);
+				place.height = fit(SnapEdge(pointer_y + held_y, false, screen_height, snapping) - start.y, limits.min_height, limits.max_height, screen_height - EDGE - start.y);
 			place.x = part_of(start.x, screen_width - place.width);
 			place.y = part_of(start.y, screen_height - place.height);
 		}
@@ -210,13 +268,13 @@ namespace Plugins
 			if (!value.IsObject())
 				continue;
 			MenuWindow::Place place;
-			const auto read = [&](const char* name, float& to, float max) {
+			const auto read = [&](const char* name, float& to, float max, float min = 0) {
 				const auto it = value.FindMember(name);
 				if (it != value.MemberEnd() && it->value.IsNumber())
-					to = static_cast<float>(std::max(std::min<double>(it->value.GetDouble(), max), 0.0));
+					to = static_cast<float>(std::max<double>(std::min<double>(it->value.GetDouble(), max), min));
 			};
-			read("x", place.x, 1);
-			read("y", place.y, 1);
+			read("x", place.x, 1, -1);
+			read("y", place.y, 1, -1);
 			read("width", place.width, MAX_SIZE);
 			read("height", place.height, MAX_SIZE);
 			places[member.name.GetString()] = place;
@@ -311,7 +369,8 @@ namespace Plugins
 				held->limits = limits;
 				const auto part = held->drag.part;
 				const float before_width = place.width, before_height = place.height;
-				held->drag.Apply(place, limits, screen_width, screen_height, pointer_x, pointer_y);
+				held->drag.Apply(place, limits, screen_width, screen_height, pointer_x, pointer_y,
+					tools.Snapping(manager.GetMenuPins().Areas()));
 				auto& kept = places[saved_as];
 				kept = { place.x, place.y, before_width, before_height - title - footer };
 				// A size that is only smaller because of the screen isn't kept.
@@ -324,7 +383,8 @@ namespace Plugins
 			}
 		}
 
-		const auto area = MenuWindow::Layout(place, limits, screen_width, screen_height, tools.BarHeight());
+		const auto area = MenuWindow::Layout(place, limits, screen_width, screen_height, tools.BarHeight(),
+			static_cast<float>(tools.settings.values.menu_start_x), static_cast<float>(tools.settings.values.menu_start_y));
 		title_area = MenuWindow::TitleRoom(area, title, options.title_room);
 		MenuWindow::DrawTitle(tools.Open(plugin), tools, area, options.title, title_area.width, pointer_x, pointer_y);
 		drawing.push_back({ key, saved_as, area, title, title_area.width, limits.resizable, options.footer, false });
@@ -388,6 +448,22 @@ namespace Plugins
 		// The button may be released after the window is gone.
 		if (held && !Dragging())
 			StopDrag();
+	}
+
+	void MenuWindows::ResetPlaces()
+	{
+		held.reset();
+		for (auto& [name, place] : places)
+			place.x = place.y = -1;
+		Save();
+	}
+
+	std::vector<Canvas::Area> MenuWindows::Areas() const
+	{
+		std::vector<Canvas::Area> areas;
+		for (const auto& window : shown)
+			areas.push_back(window.area);
+		return areas;
 	}
 
 	void MenuWindows::Forget(const Plugin& plugin)

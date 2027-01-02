@@ -33,7 +33,7 @@ Older versions had an `unloaded` list instead. It's converted the first time the
 
 Close the menu of another plugin first if that plugin moves its pointer itself, without the plugin system.
 
-Under Options you can change how big the menus are, and how they look. This is saved in `bxt_plugins/menus.json`, which also has the colors. You can change that file in a text editor while the game is running, and the menu changes when you save it. If you delete the file, everything is normal again.
+Under Options you can change how big the menus are, and how they look, such as how see-through they are, how round the corners are, whether dragged menus snap or stay on a grid, and the top bar. **Reset menu positions** puts all menus back: full menus start at the top left and pinned menus at the top right. This is saved in `bxt_plugins/menus.json`, which also has the colors. You can change that file in a text editor while the game is running, and the menu changes when you save it. If you delete the file, everything is normal again.
 
 ### Hiding HUDs and turning keybinds off
 
@@ -70,7 +70,7 @@ Included here:
 - `tankfird`: the features from Tankfird's version of Bunnymod XT.
 - `hlinspect`: shows monster schedules, routes, sounds, scripted sequences and nodes. A port of HLInspect, under the GNU GPL version 3.
 - `strafe-guide`: shows whether you strafe too slow or too fast, the timing of your jumps and scrolling, and the time you lose.
-- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 13.
+- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. It can be pinned with the button on its title bar. Needs API 14.
 - `native-example`: the speed meter as a native plugin, which has to be compiled first.
 
 ## Writing a script
@@ -92,7 +92,7 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `13`. `menu` is the command that opens the plugin's menu, and then the Plugins menu has a button for it:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `14`. `menu` is the command that opens the plugin's menu, and then the Plugins menu has a button for it:
 
 ```json
 { "version": "1.0", "author": "You", "description": "What it does.", "menu": "bxt_my_menu", "api": 1 }
@@ -263,6 +263,31 @@ end)
 | `name` | Only for a second window of the same plugin, so that each keeps its own place. |
 
 The close button sends `"mouse_lost"`, so close the menu there like always. Clicks on the title, the close button and the edges don't come as `"key"` events. For buttons of your own on the title bar, ask for `title_room`. After the room inside, `window` also returns `x`, `y`, `width` and `height` of that room, and clicks there come as `"key"` events.
+
+### Pinned menus
+
+A pinned menu is a small menu that stays on the screen. The plugin system draws its frame, header and pin button, moves it with the mouse, and remembers where it is and whether it's pinned (in `bxt_plugins/pins.json`). Your plugin decides which of its menus can be pinned, and draws what's inside. Needs API 14.
+
+```lua
+bxt.on("hud", function()
+	local pin = bxt.menu.pin({ name = "tools", title = "Tools", width = 150, height = 32 })
+	if not pin then
+		return -- It isn't pinned.
+	end
+	bxt.menu.fill(pin.x + 6, pin.y + 5, 66, 22, "control", 4)
+	bxt.menu.pin_end()
+end)
+```
+
+| Function | |
+| --- | --- |
+| `bxt.menu.set_pinned(name, pinned [, x, y])` | Pins or unpins it, for example from a button in your menu. With `x` and `y` it's also moved there, for saved layouts. |
+| `bxt.menu.pinned([name])` | `true`, `false`, or `nil` if it was never pinned or unpinned, and then `x` and `y` of its place if it has one. |
+| `bxt.menu.pin({ name, title, width, height })` | In the `"hud"` event, for each pinned menu. The sizes are of the room inside. Returns nothing if it isn't shown, or a table. Then draw inside with the `bxt.menu` functions and call `pin_end`. |
+| `bxt.menu.pin_end()` | |
+| `bxt.menu.pins_hidden(hidden)` | Hides your pinned menus, for example while your HUD is hidden. They still show while your plugin has the pointer. |
+
+The table has `x`, `y`, `width` and `height` of the room inside, `mouse_x` and `mouse_y` while the pointer is on it or the button that was pressed on it is down, `clicked` (1 for the left button, 2 for the right one, and 0), `held` and `wheel` (1 up and -1 down). Clicks on pinned menus don't come as `"key"` events, and never close an open menu. They work with any pointer, also while another plugin's menu is open.
 
 ### The bar above menus, and one menu at a time
 

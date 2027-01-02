@@ -37,7 +37,7 @@ extern "C" {
 #endif
 
 /* Functions are only ever added to the end of bxt_api, and the version increases when that happens. */
-#define BXT_PLUGIN_API_VERSION 13
+#define BXT_PLUGIN_API_VERSION 14
 
 typedef struct bxt_plugin bxt_plugin;
 typedef struct bxt_cvar bxt_cvar;
@@ -179,6 +179,25 @@ typedef struct bxt_menu_window
 	int footer; /* 1 for room at the bottom for the help text of menu_window_end(). */
 	float title_room; /* For buttons of your own on the title bar, left of the close button. */
 } bxt_menu_window;
+
+/* A pinned menu, for pin_begin(). Set size to sizeof(bxt_menu_pin), and what isn't needed to 0. */
+typedef struct bxt_menu_pin
+{
+	size_t size;
+	const char* name; /* Which of the pinned menus of the plugin. */
+	const char* title;
+	float width, height; /* Of the room inside. */
+} bxt_menu_pin;
+
+typedef struct bxt_menu_pin_state
+{
+	float x, y, width, height; /* The room inside. */
+	float mouse_x, mouse_y;
+	int mouse; /* The pointer is on it, or the button that was pressed on it is still down. */
+	int clicked; /* 1 for the left button and 2 for the right one, only once for each click. */
+	int held; /* The left button that was pressed on it is still down. */
+	int wheel; /* 1 up and -1 down. */
+} bxt_menu_pin_state;
 
 /* The room inside of a window, below its title and above its footer. */
 typedef struct bxt_menu_area
@@ -490,6 +509,34 @@ typedef struct bxt_api
 	int (BXT_CALL *menu_window_begin)(bxt_plugin* plugin, const bxt_menu_window* window, bxt_menu_area* inside);
 	/* help is the text for the footer, or NULL. */
 	void (BXT_CALL *menu_window_end)(bxt_plugin* plugin, const char* help);
+
+	/* The functions below were added in version 14. Also put "api": 14 in plugin.json. */
+
+	/*
+	 * A pinned menu, which stays on the screen also without the full menu. The plugin system draws its frame, header and
+	 * pin button, moves it with the mouse, and remembers where it is and whether it's pinned. Each plugin decides which
+	 * of its menus can be pinned, and pins them with pin_set().
+	 *
+	 * Call pin_begin in BXT_EVENT_HUD for each of them, draw what's inside with the menu_ functions, and then call
+	 * pin_end. Returns 0 if there's nothing to draw, because it isn't pinned or it's hidden. Don't call pin_end then.
+	 *
+	 * Clicks on a pinned menu don't come as BXT_EVENT_KEY and never close a menu. They are in the state, also when
+	 * another plugin has the pointer. size is sizeof(bxt_menu_pin_state).
+	 */
+	int (BXT_CALL *pin_begin)(bxt_plugin* plugin, const bxt_menu_pin* pin, bxt_menu_pin_state* state, size_t size);
+	void (BXT_CALL *pin_end)(bxt_plugin* plugin);
+	/*
+	 * Returns -1 if this pinned menu was never pinned or unpinned, 0 if it isn't pinned and 1 if it is. x and y get the
+	 * place of its corner at the top left, or -1 if it doesn't have one yet. They can be NULL.
+	 */
+	int (BXT_CALL *pin_get)(bxt_plugin* plugin, const char* name, float* x, float* y);
+	/* Pins or unpins it. With x and y from 0 it's also moved there, otherwise it keeps its place. */
+	void (BXT_CALL *pin_set)(bxt_plugin* plugin, const char* name, int pinned, float x, float y);
+	/*
+	 * Hides all pinned menus of this plugin (1) or shows them again (0), for example while its HUD is hidden. While the
+	 * plugin has the pointer, they are shown anyway.
+	 */
+	void (BXT_CALL *pins_hidden)(bxt_plugin* plugin, int hidden);
 } bxt_api;
 
 typedef int (BXT_CALL *bxt_plugin_main_fn)(const bxt_api* api, bxt_plugin* plugin);

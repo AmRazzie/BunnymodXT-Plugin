@@ -9,11 +9,11 @@
 #include <vector>
 
 #include "canvas.hpp"
-#include "menu_tools.hpp"
 
 namespace Plugins
 {
 	class Manager;
+	class MenuTools;
 	class Plugin;
 
 	// The window that menus are in: the frame, the title, moving, resizing and closing. The Plugins menu and the menus
@@ -22,10 +22,11 @@ namespace Plugins
 	{
 		constexpr float EDGE = 4; // The free room between a window and the sides of the screen.
 
-		// Where the player has put it. x and y are a part of the free room: 0 is at the left or the top.
+		// Where the player has put it. x and y are a part of the free room: 0 is at the left or the top. -1 is where all
+		// menus start.
 		struct Place
 		{
-			float x = 0.03f, y = 0.15f;
+			float x = -1, y = -1;
 			float width = 0, height = 0;
 		};
 
@@ -37,11 +38,25 @@ namespace Plugins
 
 		enum class Part { NONE, INSIDE, TITLE, CLOSE, RIGHT, BOTTOM, CORNER };
 
+		// What a menu that is dragged sticks to.
+		struct Snapping
+		{
+			float grid = 0, distance = 0; // 0 is off.
+			float top = 0; // The height of the bar.
+			std::vector<Canvas::Area> others;
+		};
+		// A place for the corner at the top left of a menu of this size.
+		void Snap(float& x, float& y, float width, float height, float screen_width, float screen_height, const Snapping& snapping);
+		// A place for the right or the bottom edge, for changing the size.
+		float SnapEdge(float edge, bool horizontal, float screen_size, const Snapping& snapping);
+
 		float TitleHeight(const MenuTools& tools);
 		float FooterHeight(const MenuTools& tools);
 
-		// The window on a screen of this size. It's below the bar and never bigger than the screen.
-		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar);
+		// The window on a screen of this size. It's below the bar and never bigger than the screen. start_x and start_y
+		// are where menus that weren't moved are, from the left and from below the bar.
+		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar,
+			float start_x, float start_y);
 		Canvas::Area CloseArea(const Canvas::Area& window, float title_height);
 		Canvas::Area CornerArea(const Canvas::Area& window);
 		Canvas::Area RightArea(const Canvas::Area& window);
@@ -66,7 +81,8 @@ namespace Plugins
 			float held_x = 0, held_y = 0;
 
 			static Drag Start(Part part, const Canvas::Area& window, float pointer_x, float pointer_y);
-			void Apply(Place& place, const Limits& limits, float screen_width, float screen_height, float pointer_x, float pointer_y) const;
+			void Apply(Place& place, const Limits& limits, float screen_width, float screen_height, float pointer_x, float pointer_y,
+				const Snapping& snapping) const;
 		};
 	}
 
@@ -98,6 +114,12 @@ namespace Plugins
 		// Called after all drawing of a frame.
 		void EndFrame();
 		void Forget(const Plugin& plugin);
+		// Puts all windows back where menus start. The sizes stay.
+		void ResetPlaces();
+		// The window that the player is dragging now.
+		bool Moving() const { return held.has_value(); }
+		// The windows that were shown in the last frame.
+		std::vector<Canvas::Area> Areas() const;
 
 	private:
 		using Key = std::pair<const Plugin*, std::string>;

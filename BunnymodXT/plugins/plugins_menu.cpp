@@ -367,7 +367,7 @@ namespace Plugins
 	void PluginsMenu::Header(const Area& row, const std::string& name)
 	{
 		const auto& look = tools.settings.values;
-		canvas->Fill({ row.x, row.y + 1, row.width, row.height - 2 }, Mix(look.background, look.accent, 0.15f));
+		canvas->Fill({ row.x, row.y + 1, row.width, row.height - 2 }, Mix(look.background, look.accent, 0.15f), 0, true);
 		canvas->Text({ row.x + 6, row.y, row.width - 12, row.height }, name, Font::MEDIUM_BOLD, look.accent);
 	}
 
@@ -436,7 +436,7 @@ namespace Plugins
 		const auto font = Font::MEDIUM;
 		const bool editing = edit && edit->id == id;
 		canvas->Fill(area, Mix(look.background, { 0, 0, 0, 1 }, 0.3f), 4);
-		canvas->Border(area, editing ? look.accent : Over(area) ? look.gray_text : MenuTools::BORDER, 4);
+		canvas->Border(area, editing ? look.accent : Over(area) ? look.gray_text : look.border, 4);
 		const Area inside = { area.x + 7, area.y, area.width - 14, area.height };
 		if (!editing) {
 			canvas->Text(inside, text.empty() ? empty : text, font, text.empty() ? look.gray_text : look.text);
@@ -587,8 +587,13 @@ namespace Plugins
 				[&look](float value) { look.row_height = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look, whole](const Area& row) {
-			Slider(row, "Transparency", "How much of the game you see through the menus.", static_cast<float>(look.transparency), 0, MenuSettings::MAX_TRANSPARENCY, 1, whole("%"),
+			Slider(row, "Menu transparency", "How much of the game you see through the menus. Text stays solid.", static_cast<float>(look.transparency), 0, MenuSettings::MAX_TRANSPARENCY, 1, whole("%"),
 				[&look](float value) { look.transparency = static_cast<int>(value); });
+		});
+		rows.push_back([this, &look, whole](const Area& row) {
+			Slider(row, "Pin transparency", "The same for pinned menus. Headers and buttons can have their own, see bxt_plugins/menus.json.",
+				static_cast<float>(look.pinned_transparency), 0, MenuSettings::MAX_TRANSPARENCY, 1, whole("%"),
+				[&look](float value) { look.pinned_transparency = static_cast<int>(value); });
 		});
 		rows.push_back([this, &look](const Area& row) {
 			Slider(row, "Cursor speed", "How fast the cursor moves in the menus.", look.cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, 0.1f,
@@ -611,6 +616,38 @@ namespace Plugins
 			canvas->Text({ row.x + row.width * 0.46f, row.y, row.width * 0.54f - 6, row.height }, "bxt_plugins/" + tools.settings.path.filename().u8string(),
 				Font::MEDIUM, look.gray_text, Align::RIGHT);
 		});
+		rows.push_back([this](const Area& row) { Header(row, "Corners, dragging and top bar"); });
+		rows.push_back([this, &look, whole](const Area& row) {
+			Slider(row, "Corner roundness", "How round the corners of menus and buttons are. 0 is square.", static_cast<float>(look.corner_roundness),
+				0, MenuSettings::MAX_ROUNDNESS, 1, whole(""), [&look](float value) { look.corner_roundness = static_cast<int>(value); });
+		});
+		rows.push_back([this, &look](const Area& row) {
+			SwitchRow(row, "Snapping", "Dragged menus stick to the edges of the screen and of each other.", look.snap != 0, [this, &look] {
+				look.snap = !look.snap;
+				tools.settings.Save();
+			});
+		});
+		rows.push_back([this, &look](const Area& row) {
+			Slider(row, "Grid size", "Dragged menus stay on a grid of this size.", static_cast<float>(look.grid_size), 0, MenuSettings::MAX_GRID, 4,
+				[](float value) { return value == 0 ? std::string("Off") : std::to_string(static_cast<int>(value)); },
+				[&look](float value) { look.grid_size = static_cast<int>(value); });
+		});
+		rows.push_back([this, &look](const Area& row) {
+			SwitchRow(row, "Top bar", "The bar at the top while a menu is open, for switching between menus.", look.top_bar != 0, [this, &look] {
+				look.top_bar = !look.top_bar;
+				tools.settings.Save();
+			});
+		});
+		rows.push_back([this, &look, whole](const Area& row) {
+			Slider(row, "Top bar height", "How high the top bar is.", static_cast<float>(look.top_bar_height), MenuSettings::MIN_BAR, MenuSettings::MAX_BAR, 2,
+				whole(""), [&look](float value) { look.top_bar_height = static_cast<int>(value); });
+		});
+		rows.push_back([this, &look](const Area& row) {
+			Slider(row, "Top bar transparency", "How much of the game you see through the top bar.", static_cast<float>(look.top_bar_transparency), -1,
+				MenuSettings::MAX_TRANSPARENCY, 1,
+				[](float value) { return value < 0 ? std::string("Like menus") : std::to_string(static_cast<int>(value)) + "%"; },
+				[&look](float value) { look.top_bar_transparency = static_cast<int>(value); });
+		});
 		const float button = 28 + Extra();
 		DrawList(setting_list, { area.x, area.y + title + 4, area.width, area.height - title - button - 10 }, rows);
 		Button({ area.x, area.y + area.height - button, tools.TextWidth("Reset the look of menus", Font::MEDIUM) + 36, button }, "Reset the look of menus", "Sets everything under Menus and the colors to their normal values.", [this] {
@@ -622,6 +659,10 @@ namespace Plugins
 				tools.settings.Save();
 			} };
 		});
+		const float reset_width = tools.TextWidth("Reset the look of menus", Font::MEDIUM) + 36;
+		Button({ area.x + reset_width + 4, area.y + area.height - button, tools.TextWidth("Reset menu positions", Font::MEDIUM) + 36, button },
+			"Reset menu positions", "Puts all menus back where they start, also the pinned ones. Sizes and transparency stay.",
+			[this] { manager.ResetMenuPlaces(); });
 	}
 
 	void PluginsMenu::DrawPlugin(const Area& area, const Manager::Listed& plugin)
@@ -718,7 +759,7 @@ namespace Plugins
 		canvas->Fill({ box.x, box.y, box.width, TITLE_HEIGHT }, look.title, 7);
 		canvas->Text({ box.x + 10, box.y, box.width - 20, TITLE_HEIGHT }, question->title, Font::MEDIUM_BOLD, look.text);
 		Paragraph({ box.x + 10, box.y + TITLE_HEIGHT + 6, box.width - 20, 0 }, question->text, look.text, 3);
-		canvas->Border(box, MenuTools::BORDER, 7);
+		canvas->Border(box, look.border, 7);
 		const float y = box.y + box.height - BUTTON - 8, width = (box.width - 24) / 2;
 		Button({ box.x + 10, y, width, BUTTON }, "Cancel", "", [this] { question.reset(); });
 		Button({ box.x + 14 + width, y, width, BUTTON }, question->button, "", [this] {
@@ -731,7 +772,8 @@ namespace Plugins
 	{
 		auto& look = tools.settings.values;
 		const float TITLE_HEIGHT = MenuWindow::TitleHeight(tools), FOOTER_HEIGHT = MenuWindow::FooterHeight(tools);
-		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, tools.BarHeight());
+		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, tools.BarHeight(),
+			static_cast<float>(look.menu_start_x), static_cast<float>(look.menu_start_y));
 
 		MenuWindow::DrawTitle(*canvas, tools, window, "Plugins", 0, pointer_x, pointer_y);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
@@ -778,7 +820,7 @@ namespace Plugins
 	{
 		return [this, screen_width, screen_height, drag = MenuWindow::Drag::Start(part, window, pointer_x, pointer_y)](float x, float y) {
 			auto place = Place();
-			drag.Apply(place, Limits(), screen_width, screen_height, x, y);
+			drag.Apply(place, Limits(), screen_width, screen_height, x, y, tools.Snapping(manager.GetMenuPins().Areas()));
 			auto& look = tools.settings.values;
 			look.x = place.x;
 			look.y = place.y;
@@ -827,6 +869,7 @@ namespace Plugins
 		help.clear();
 		auto drawing = tools.Start();
 		canvas = &drawing.canvas;
+		canvas->SetStyle(tools.Style(false));
 		DrawWindow(screen.width / scale, screen.height / scale);
 		canvas = nullptr;
 		tools.Show(drawing);
