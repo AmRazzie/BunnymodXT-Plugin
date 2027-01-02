@@ -4185,6 +4185,22 @@ static void TestPluginsMenu()
 	const auto pictures = engine.picture_versions.size();
 	user.Drag(slider, option(5), slider + slider_width * 2 / 5, option(5));
 	CHECK(engine.picture_versions.size() == pictures + 1 && settings().find("\"size\": 150") != std::string::npos);
+	// Every setting is in the file, in a section. A file from before the sections gets them, and keeps its values.
+	const auto count = [](const std::string& text, const std::string& part) {
+		int found = 0;
+		for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1))
+			++found;
+		return found;
+	};
+	CHECK(count(settings(), "// ---- ") == 7 && count(settings(), "\n\t\"") == 33);
+	CHECK(settings().find("// ---- Full menus ----") < settings().find("\"button_share\""));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+	game.Write("menus.json", "// How the menus of the plugin system look.\n{ \"size\": 150, \"pinned_transparency\": 19, \"button_share\": 40 }");
+	user.Frame();
+	CHECK(count(settings(), "// ---- ") == 7 && settings().find("\"size\": 150") != std::string::npos
+		&& settings().find("\"pinned_transparency\": 19") != std::string::npos && settings().find("\"button_share\": 40") != std::string::npos);
+	engine.console.clear();
+
 	// The player changes the file.
 	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
 	game.Write("menus.json", "{ \"size\": 110, \"text_size\": 12, \"row_height\": \"tall\", \"accent_color\": \"#00FF00\", }");
