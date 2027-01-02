@@ -148,6 +148,7 @@ namespace Plugins
 		Canvas* canvas = nullptr;
 		std::string help;
 		Area window = {};
+		float kept_y = 0; // Where the window is without the bar.
 	};
 }
 // [Plugins] Added end.

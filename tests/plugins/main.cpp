@@ -3441,7 +3441,7 @@ static void TestMenuExample()
 	auto& manager = *game.manager;
 	FakeMouse::Start(engine);
 	// The places below are from a start at 10 and 48, without snapping.
-	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 18, "snap": 0, "pinned_opacity": 96 })");
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 48, "snap": 0, "pinned_opacity": 96 })");
 	game.Copy("menu-example");
 	TurnOnAll(manager);
 	const auto toggle = [&] { manager.OnCommand({ "bxt_menu_example" }); };
@@ -3593,12 +3593,12 @@ static void TestPinnedMenus()
 {
 	using Areas = std::vector<Canvas::Area>;
 	// The bar pushes the ones it would cover down, and the ones below that they would land on.
-	auto pushed = MenuPins::BelowBar(Areas{ { 0, 0, 100, 50 }, { 0, 60, 100, 50 }, { 200, 0, 100, 50 }, { 0, 300, 100, 50 } }, 30, 480);
+	auto pushed = MenuPins::PushedDown(Areas{ { 0, 0, 100, 50 }, { 0, 60, 100, 50 }, { 200, 0, 100, 50 }, { 0, 300, 100, 50 } }, 30, 480);
 	CHECK(pushed[0].y == 30 && pushed[1].y == 90 && pushed[2].y == 30 && pushed[3].y == 330);
 	// One at the bottom stays on the screen, and holds back the one above it.
-	pushed = MenuPins::BelowBar(Areas{ { 0, 370, 100, 50 }, { 0, 430, 100, 50 } }, 30, 480);
+	pushed = MenuPins::PushedDown(Areas{ { 0, 370, 100, 50 }, { 0, 430, 100, 50 } }, 30, 480);
 	CHECK(pushed[0].y == 380 && pushed[1].y == 430);
-	pushed = MenuPins::BelowBar(Areas{ { 0, 0, 100, 50 } }, 0, 480);
+	pushed = MenuPins::PushedDown(Areas{ { 0, 0, 100, 50 } }, 0, 480);
 	CHECK(pushed[0].y == 0);
 
 	// Dragged menus stick to edges and to each other, or stay on the grid.
@@ -3662,7 +3662,7 @@ static void TestPinnedMenus()
 	frame();
 	CHECK(place("one") == "one true 532 8\n" && place("two") == "two true 428 8\n");
 
-	// With the menu open, the bar is at the top and they are as far below it as they were below the top. Their places stay.
+	// With the menu open, the bar is at the top. They are closer to it than the gap, so both move down. Their places stay.
 	manager.OnCommand({ "test_menu" });
 	frame();
 	const auto click = [&](int to_x, int to_y, int code = K_MOUSE1) {
@@ -3715,6 +3715,40 @@ static void TestPinnedMenus()
 	frame();
 	frame();
 	CHECK(place("one") == "one true 532 8\n" && place("two") == "two true 428 8\n");
+
+	// They all move down together if one of them is closer to the bar than the gap, just as far as that one needs.
+	const auto drawn_at = [&](float one, float two) {
+		manager.OnCommand({ "test_pin", "one", "0", std::to_string(static_cast<int>(one)) });
+		manager.OnCommand({ "test_pin", "two", "200", std::to_string(static_cast<int>(two)) });
+		frame();
+		frame();
+		const auto areas = pins.Areas();
+		return areas.size() == 2 ? std::pair{ areas[0].y, areas[1].y } : std::pair{ -1.0f, -1.0f };
+	};
+	CHECK((drawn_at(0, 200) == std::pair{ 38.0f, 238.0f }));
+	CHECK((drawn_at(100, 200) == std::pair{ 100.0f, 200.0f }));
+	// One that is dragged right below the bar goes to the top, and then the others move down too.
+	drawn_at(100, 200);
+	int pointer_x = 0, pointer_y = 0;
+	CHECK(mouse.Place(pointer_x, pointer_y));
+	FakeMouse::right = 20 - pointer_x;
+	FakeMouse::down = 110 - pointer_y;
+	FakeMouse::Move();
+	frame();
+	mouse.TakeKey(K_MOUSE1, true);
+	FakeMouse::right = 0;
+	FakeMouse::down = -90;
+	FakeMouse::Move();
+	frame();
+	frame();
+	mouse.TakeKey(K_MOUSE1, false);
+	frame();
+	frame();
+	CHECK(place("one") == "one true 0 8\n" && place("two") == "two true 200 200\n");
+	CHECK(pins.Areas().size() == 2 && pins.Areas()[0].y == 38 && pins.Areas()[1].y == 230);
+	manager.ResetMenuPlaces();
+	frame();
+	frame();
 	std::ifstream file(game.folder / "pins.json");
 	const std::string saved{ std::istreambuf_iterator<char>(file), {} };
 	CHECK(saved.find("\"test/one\"") != std::string::npos && saved.find("\"pinned\": true") != std::string::npos);
@@ -3749,7 +3783,7 @@ static void TestWindowTitle()
 	auto& manager = *game.manager;
 	auto& mouse = manager.GetMouse();
 	FakeMouse::Start(engine);
-	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 23, "pinned_opacity": 96 })");
+	game.Write("menus.json", R"({ "menu_start_x": 10, "menu_start_y": 53, "pinned_opacity": 96 })");
 	game.Write("test/main.lua", R"(
 		local menu = bxt.menu
 		bxt.command("test_menu", function() menu.open(true) bxt.mouse.show() end)
@@ -4195,7 +4229,7 @@ static void TestPluginsMenu()
 			++found;
 		return found;
 	};
-	CHECK(count(settings(), "// ---- ") == 7 && count(settings(), "\n\t\"") == 33);
+	CHECK(count(settings(), "// ---- ") == 7 && count(settings(), "\n\t\"") == 34);
 	CHECK(settings().find("// ---- Full menus ----") < settings().find("\"button_share\""));
 	std::this_thread::sleep_for(std::chrono::milliseconds(1010));
 	game.Write("menus.json", "// How the menus of the plugin system look.\n{ \"size\": 150, \"transparency\": 50, \"pinned_transparency\": 19, \"button_share\": 40, \"top_bar_transparency\": 30 }");

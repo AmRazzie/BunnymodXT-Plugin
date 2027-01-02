@@ -41,6 +41,17 @@ namespace Plugins
 			return settings.values.top_bar_height + std::max(std::round((settings.values.text_size - 13) * 1.4f), 0.0f);
 		}
 		// The size of the screen for a scale of 1.
+		// Menus are kept where they are without the bar. While it shows, they all move down together if one of them is
+		// closer to it than the gap, just as far as that one needs. Each menu says where it is kept, by a name.
+		void Top(const std::string& name, float y) { tops[name] = y; }
+		// How far down they are drawn. without is a name that doesn't count.
+		float Shift(float bar, const std::string& without = {}) const;
+		// Where a menu of this height that the player puts at y is kept.
+		float WithoutBar(const std::string& name, float y, float height, float bar) const;
+		// The same for a menu that is dragged or resized.
+		void Keep(MenuWindow::Place& place, const MenuWindow::Drag& drag, const std::string& name) const;
+		void EndFrame() { last_tops = std::move(tops); tops.clear(); }
+
 		float Width() const { return engine.Screen().width / Scale(); }
 		float Height() const { return engine.Screen().height / Scale(); }
 		// See through like the player wants it.
@@ -77,11 +88,14 @@ namespace Plugins
 
 	private:
 		std::shared_ptr<const Atlas> GetAtlas();
+		// The highest of the menus, by where they are kept, or nothing if there are none.
+		std::optional<float> Highest(const std::string& without) const;
 
 		IEngine& engine;
 		std::shared_ptr<const Atlas> atlas;
 		int version = 0; // Of the picture in the atlas.
 		std::map<const Plugin*, Drawing> drawings, pins;
+		std::map<std::string, float> tops, last_tops; // Of menus, in this frame and in the last one.
 		std::optional<std::chrono::steady_clock::time_point> last_check;
 	};
 

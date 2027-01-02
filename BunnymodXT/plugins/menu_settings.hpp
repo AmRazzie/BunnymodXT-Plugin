@@ -19,7 +19,7 @@ namespace Plugins
 		static constexpr int MIN_OPACITY = 5, MAX_OPACITY = 100; // In percent. 100 is solid.
 		static constexpr int MAX_SHARE = 1000; // Of a menu's opacity, in percent.
 		static constexpr int MAX_ROUNDNESS = 14, MAX_GRID = 64, MAX_SNAP = 32, MAX_START = 4000;
-		static constexpr int MIN_BAR = 24, MAX_BAR = 60;
+		static constexpr int MIN_BAR = 24, MAX_BAR = 60, MAX_GAP = 64;
 		static constexpr int MIN_WIDTH = 520, MAX_WIDTH = 2000, MIN_HEIGHT = 360, MAX_HEIGHT = 2000;
 		static constexpr float MIN_SPEED = 0.1f, MAX_SPEED = 10;
 		static constexpr int MIN_CURSOR = 50, MAX_CURSOR = 300, CURSOR_STEP = 25;
@@ -38,6 +38,7 @@ namespace Plugins
 		int menu_start_x = 8, menu_start_y = 8, pin_start_x = 8, pin_start_y = 8;
 		int top_bar = 1, top_bar_height = 30;
 		int top_bar_opacity = -1; // -1 is the same as the menus.
+		int top_bar_gap = 8; // The least room between the bar and menus.
 		float cursor_speed = 1;
 		int cursor_size = 100; // In percent, of the size that fits the window.
 

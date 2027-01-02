@@ -47,10 +47,52 @@ namespace Plugins
 			alpha(pinned ? look.pinned_button_share : look.button_share), static_cast<float>(look.corner_roundness) };
 	}
 
+	std::optional<float> MenuTools::Highest(const std::string& without) const
+	{
+		std::optional<float> highest;
+		// The ones of this frame are newer.
+		for (const auto list : { &tops, &last_tops })
+			for (const auto& [name, y] : *list)
+				if (name != without && (list == &tops || !tops.count(name)))
+					highest = highest ? std::min(*highest, y) : y;
+		return highest;
+	}
+
+	float MenuTools::Shift(float bar, const std::string& without) const
+	{
+		const auto highest = Highest(without);
+		return bar > 0 && highest ? std::max(bar + settings.values.top_bar_gap - *highest, 0.0f) : 0.0f;
+	}
+
+	float MenuTools::WithoutBar(const std::string& name, float y, float height, float bar) const
+	{
+		if (bar <= 0)
+			return y;
+		const float gap = static_cast<float>(settings.values.top_bar_gap);
+		// As close to the bar as it goes is the top, so that it goes back there when the bar is hidden.
+		if (y <= bar + gap + 0.5f) {
+			const auto highest = Highest(name);
+			return highest ? std::min(gap, *highest) : gap;
+		}
+		// At the bottom of the screen it stays at the bottom.
+		return y >= Height() - height - 0.5f ? y : y - Shift(bar, name);
+	}
+
+	void MenuTools::Keep(MenuWindow::Place& place, const MenuWindow::Drag& drag, const std::string& name) const
+	{
+		const float height = drag.part == MenuWindow::Part::TITLE ? drag.start.height : place.height;
+		const float room = std::max(Height() - height, 1.0f);
+		const float y = place.y * room;
+		// A click or a change of the size doesn't move it.
+		const float kept = std::abs(y - drag.start.y) < 0.5f ? drag.kept_y : WithoutBar(name, y, height, BarHeight());
+		place.y = std::max(std::min(kept / room, 1.0f), 0.0f);
+	}
+
 	MenuWindow::Snapping MenuTools::Snapping(std::vector<Canvas::Area> others) const
 	{
 		const auto& look = settings.values;
-		return { static_cast<float>(look.grid_size), look.snap ? static_cast<float>(look.snap_distance) : 0.0f, BarHeight(), std::move(others) };
+		return { static_cast<float>(look.grid_size), look.snap ? static_cast<float>(look.snap_distance) : 0.0f,
+			BarHeight() > 0 ? BarHeight() + look.top_bar_gap : 0.0f, std::move(others) };
 	}
 
 	std::shared_ptr<const Atlas> MenuTools::GetAtlas()

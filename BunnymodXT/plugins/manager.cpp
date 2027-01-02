@@ -1036,6 +1036,7 @@ namespace Plugins
 		mouse.Draw(menu_tools.settings.values.cursor_size);
 		menu_windows->EndFrame();
 		menu_pins->EndFrame();
+		menu_tools.EndFrame();
 	}
 
 	void Manager::ResetMenuPlaces()

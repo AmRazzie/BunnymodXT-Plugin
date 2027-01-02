@@ -69,9 +69,8 @@ namespace Plugins
 		// The pinned menus that were shown last, for dragged menus to stick to.
 		std::vector<Canvas::Area> Areas() const;
 
-		// Where they are drawn while the bar is shown: as far from its lower edge as they are from the top of the screen
-		// without it, but never off the screen. bar is 0 if it isn't shown.
-		static std::vector<Canvas::Area> BelowBar(std::vector<Canvas::Area> areas, float bar, float screen_height);
+		// Where they are drawn when all of them move down by this much, see MenuTools::Shift. None goes off the screen.
+		static std::vector<Canvas::Area> PushedDown(std::vector<Canvas::Area> areas, float by, float screen_height);
 
 	private:
 		// Whether the pinned menus of this plugin are shown. This is the only place that decides it.
@@ -107,6 +106,7 @@ namespace Plugins
 			Key key;
 			std::string saved_as;
 			float held_x, held_y;
+			float start_y, kept_y; // Where it was drawn and kept when the button went down.
 		};
 
 		void Load();

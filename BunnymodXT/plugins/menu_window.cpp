@@ -78,17 +78,16 @@ namespace Plugins
 			return best;
 		}
 
-		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar,
+		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float above,
 			float start_x, float start_y)
 		{
 			Canvas::Area window = {};
 			window.width = std::min(std::max(std::min(place.width, limits.max_width), limits.min_width), screen_width - 2 * EDGE);
-			window.height = std::min(std::max(std::min(place.height, limits.max_height), limits.min_height), screen_height - bar - EDGE);
+			window.height = std::min(std::max(std::min(place.height, limits.max_height), limits.min_height), screen_height - above - EDGE);
 			window.x = place.x < 0 ? std::max(std::min(start_x, screen_width - window.width), 0.0f)
 				: place.x * std::max(screen_width - window.width, 1.0f);
-			// Below the bar.
-			window.y = place.y < 0 ? std::max(std::min(bar + start_y, screen_height - window.height), bar)
-				: std::max(place.y * std::max(screen_height - window.height, 1.0f), bar);
+			window.y = place.y < 0 ? std::max(std::min(start_y, screen_height - window.height), 0.0f)
+				: place.y * std::max(screen_height - window.height, 1.0f);
 			return window;
 		}
 
@@ -371,6 +370,7 @@ namespace Plugins
 				const float before_width = place.width, before_height = place.height;
 				held->drag.Apply(place, limits, screen_width, screen_height, pointer_x, pointer_y,
 					tools.Snapping(manager.GetMenuPins().Areas()));
+				tools.Keep(place, held->drag, "window:" + saved_as);
 				auto& kept = places[saved_as];
 				kept = { place.x, place.y, before_width, before_height - title - footer };
 				// A size that is only smaller because of the screen isn't kept.
@@ -383,11 +383,15 @@ namespace Plugins
 			}
 		}
 
-		const auto area = MenuWindow::Layout(place, limits, screen_width, screen_height, tools.BarHeight(),
+		const float bar = tools.BarHeight();
+		auto area = MenuWindow::Layout(place, limits, screen_width, screen_height, bar > 0 ? bar + tools.settings.values.top_bar_gap : 0,
 			static_cast<float>(tools.settings.values.menu_start_x), static_cast<float>(tools.settings.values.menu_start_y));
+		const float kept_y = area.y;
+		tools.Top("window:" + saved_as, kept_y);
+		area.y = std::max(std::min(area.y + tools.Shift(bar), screen_height - area.height), 0.0f);
 		title_area = MenuWindow::TitleRoom(area, title, options.title_room);
 		MenuWindow::DrawTitle(tools.Open(plugin), tools, area, options.title, title_area.width, pointer_x, pointer_y);
-		drawing.push_back({ key, saved_as, area, title, title_area.width, limits.resizable, options.footer, false });
+		drawing.push_back({ key, saved_as, area, title, title_area.width, limits.resizable, options.footer, false, kept_y });
 		inside = { area.x, area.y + title, area.width, std::max(area.height - title - footer, 0.0f) };
 		return true;
 	}
@@ -436,6 +440,7 @@ namespace Plugins
 			}
 			// The limits are set again at the next drawing.
 			held = Held{ window->key, window->saved_as, MenuWindow::Drag::Start(part, window->area, pointer_x, pointer_y), {} };
+			held->drag.kept_y = window->kept_y;
 			return true;
 		}
 		return false;

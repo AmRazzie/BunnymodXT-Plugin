@@ -70,9 +70,9 @@ namespace Plugins
 		choose_sides = false;
 	}
 
-	std::vector<Canvas::Area> MenuPins::BelowBar(std::vector<Canvas::Area> areas, float bar, float screen_height)
+	std::vector<Canvas::Area> MenuPins::PushedDown(std::vector<Canvas::Area> areas, float by, float screen_height)
 	{
-		if (bar <= 0)
+		if (by <= 0)
 			return areas;
 		const auto before = areas;
 		std::vector<size_t> order(areas.size());
@@ -82,7 +82,7 @@ namespace Plugins
 		for (size_t i = 0; i < order.size(); ++i) {
 			auto& area = areas[order[i]];
 			const auto& old = before[order[i]];
-			area.y = std::max(std::min(old.y + bar, screen_height - area.height), 0.0f);
+			area.y = std::max(std::min(old.y + by, screen_height - area.height), 0.0f);
 			for (size_t j = 0; j < i; ++j) {
 				const auto& below = areas[order[j]];
 				// Not one that it was on top of already.
@@ -285,9 +285,8 @@ namespace Plugins
 				snapping.others.insert(snapping.others.end(), windows.begin(), windows.end());
 				MenuWindow::Snap(to.x, to.y, width, height, screen_width, screen_height, snapping);
 				to = OnScreen(to, screen_width, screen_height);
-				// The place is kept as it is without the bar. At the bottom of the screen it stays at the bottom.
-				if (bar > 0 && to.y < screen_height - height - 0.5f)
-					to.y = std::max(to.y - bar, 0.0f);
+				// A click doesn't move it.
+				to.y = std::abs(to.y - moved->start_y) < 0.5f ? moved->kept_y : tools.WithoutBar("pin:" + saved_as, to.y, height, bar);
 				pin.MoveTo(to, screen_width, screen_height);
 			} else {
 				StopMove();
@@ -311,7 +310,8 @@ namespace Plugins
 		const auto place = pin.At(screen_width, screen_height);
 		auto areas = Others(saved_as);
 		areas.push_back(place);
-		auto area = BelowBar(std::move(areas), bar, screen_height).back();
+		tools.Top("pin:" + saved_as, place.y);
+		auto area = PushedDown(std::move(areas), tools.Shift(bar), screen_height).back();
 
 		tools.BeginPin(plugin);
 		auto& canvas = *tools.Find(plugin);
@@ -419,7 +419,7 @@ namespace Plugins
 				saved[pin->saved_as].pinned = false;
 				Save();
 			} else if (pointer_y < pin->area.y + pin->header) {
-				moved = Moved{ pin->key, pin->saved_as, pointer_x - pin->area.x, pointer_y - pin->area.y };
+				moved = Moved{ pin->key, pin->saved_as, pointer_x - pin->area.x, pointer_y - pin->area.y, pin->area.y, pin->place.y };
 			} else {
 				held = pin->key;
 				pressed[pin->key].clicked = 1;

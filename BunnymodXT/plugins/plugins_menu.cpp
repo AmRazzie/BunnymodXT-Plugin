@@ -642,6 +642,10 @@ namespace Plugins
 			Slider(row, "Top bar height", "How high the top bar is.", static_cast<float>(look.top_bar_height), MenuSettings::MIN_BAR, MenuSettings::MAX_BAR, 2,
 				whole(""), [&look](float value) { look.top_bar_height = static_cast<int>(value); });
 		});
+		rows.push_back([this, &look, whole](const Area& row) {
+			Slider(row, "Top bar gap", "The least room between the top bar and menus. If a menu is closer, all of them move down while the bar shows.",
+				static_cast<float>(look.top_bar_gap), 0, MenuSettings::MAX_GAP, 2, whole(""), [&look](float value) { look.top_bar_gap = static_cast<int>(value); });
+		});
 		rows.push_back([this, &look](const Area& row) {
 			Slider(row, "Top bar opacity", "How solid the top bar is. Lower lets you see more of the game.", static_cast<float>(look.top_bar_opacity), -1,
 				MenuSettings::MAX_OPACITY, 1,
@@ -772,8 +776,12 @@ namespace Plugins
 	{
 		auto& look = tools.settings.values;
 		const float TITLE_HEIGHT = MenuWindow::TitleHeight(tools), FOOTER_HEIGHT = MenuWindow::FooterHeight(tools);
-		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, tools.BarHeight(),
+		const float bar = tools.BarHeight();
+		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, bar > 0 ? bar + look.top_bar_gap : 0,
 			static_cast<float>(look.menu_start_x), static_cast<float>(look.menu_start_y));
+		kept_y = window.y;
+		tools.Top("plugins", kept_y);
+		window.y = std::max(std::min(window.y + tools.Shift(bar), screen_height - window.height), 0.0f);
 
 		MenuWindow::DrawTitle(*canvas, tools, window, "Plugins", 0, pointer_x, pointer_y);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
@@ -818,9 +826,12 @@ namespace Plugins
 
 	std::function<void(float x, float y)> PluginsMenu::Dragged(MenuWindow::Part part, float screen_width, float screen_height)
 	{
-		return [this, screen_width, screen_height, drag = MenuWindow::Drag::Start(part, window, pointer_x, pointer_y)](float x, float y) {
+		auto start = MenuWindow::Drag::Start(part, window, pointer_x, pointer_y);
+		start.kept_y = kept_y;
+		return [this, screen_width, screen_height, drag = start](float x, float y) {
 			auto place = Place();
 			drag.Apply(place, Limits(), screen_width, screen_height, x, y, tools.Snapping(manager.GetMenuPins().Areas()));
+			tools.Keep(place, drag, "plugins");
 			auto& look = tools.settings.values;
 			look.x = place.x;
 			look.y = place.y;

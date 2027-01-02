@@ -42,7 +42,7 @@ namespace Plugins
 		struct Snapping
 		{
 			float grid = 0, distance = 0; // 0 is off.
-			float top = 0; // The height of the bar.
+			float top = 0; // Where a menu is right below the bar.
 			std::vector<Canvas::Area> others;
 		};
 		// A place for the corner at the top left of a menu of this size.
@@ -53,9 +53,9 @@ namespace Plugins
 		float TitleHeight(const MenuTools& tools);
 		float FooterHeight(const MenuTools& tools);
 
-		// The window on a screen of this size. It's below the bar and never bigger than the screen. start_x and start_y
-		// are where menus that weren't moved are, from the left and from below the bar.
-		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float bar,
+		// The window on a screen of this size, as it is kept without the bar. It's never bigger than the room below the
+		// bar, which is above high with the gap. start_x and start_y are where menus that weren't moved are.
+		Canvas::Area Layout(const Place& place, const Limits& limits, float screen_width, float screen_height, float above,
 			float start_x, float start_y);
 		Canvas::Area CloseArea(const Canvas::Area& window, float title_height);
 		Canvas::Area CornerArea(const Canvas::Area& window);
@@ -79,6 +79,7 @@ namespace Plugins
 			Part part = Part::NONE;
 			Canvas::Area start = {};
 			float held_x = 0, held_y = 0;
+			float kept_y = 0; // Where it is kept without the bar, see MenuTools::Top.
 
 			static Drag Start(Part part, const Canvas::Area& window, float pointer_x, float pointer_y);
 			void Apply(Place& place, const Limits& limits, float screen_width, float screen_height, float pointer_x, float pointer_y,
@@ -131,6 +132,7 @@ namespace Plugins
 			float title_height, title_room;
 			bool resizable, footer;
 			bool ended;
+			float kept_y; // Where it is without the bar.
 		};
 
 		void Load();
