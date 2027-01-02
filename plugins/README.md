@@ -241,7 +241,7 @@ While a menu is open, there's a bar at the top of the screen for switching to th
 3. On `"mouse_lost"`, close the menu. It also comes when another menu opens, even if your plugin doesn't have the pointer.
 4. Keep the menu below the bar, which is `bxt.menu.look().top` units high (`top * scale` pixels).
 
-`bxt.menu.open` returns `false` if the menu can't be open now, such as while the plugin is hidden. While another menu is open, `bxt.mouse.show()` returns `false` for a plugin whose own menu isn't open, so pinned buttons don't close it. Older plugins don't have to call this: one with `"menu"` in `plugin.json` counts as open while it has the pointer.
+`bxt.menu.open` returns `false` if the menu can't be open now, such as while the plugin is hidden. While another menu is open, `bxt.mouse.show()` returns `false` for a plugin whose own menu isn't open, so pinned buttons don't close it. Older plugins don't have to call this: one with `"menu"` in `plugin.json` counts as open while it has the pointer. While another menu is open, such a plugin only gets the pointer during its menu command, not from a key that it watches itself.
 
 The bar and the pointer are drawn after everything else, so nothing of a plugin covers them. The player chooses the size of the pointer in the Plugins menu, under Options. To see what happens to the pointer and the menus, type `developer 1` in the console, which prints lines that start with `[menus]`.
 

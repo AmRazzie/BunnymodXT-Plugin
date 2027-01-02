@@ -58,7 +58,8 @@ namespace Plugins
 		// Pins of one plugin can't take the pointer away from the menu of another one.
 		mouse.may_take = [this](const Plugin& plugin, const Plugin& owner, std::string& error) {
 			const bool open = &owner == &menu->Owner() ? menu->IsOpen() : owner.menu_is_open;
-			if (!open || plugin.built_in || plugin.menu_is_open || !plugin.TellsMenu())
+			// An older plugin doesn't tell when its menu opens, so only the command of its menu shows that.
+			if (!open || plugin.built_in || plugin.menu_is_open || &plugin == opening || (!plugin.TellsMenu() && plugin.info.menu.empty()))
 				return true;
 			error = "the menu of another plugin has the pointer";
 			return false;
@@ -1272,7 +1273,9 @@ namespace Plugins
 			++depth;
 			{
 				const Timer timer(*this, entry->times.commands);
+				const auto outer = std::exchange(opening, !entry->plugin->TellsMenu() && name == Lower(entry->plugin->info.menu) ? command.plugin : opening);
 				ok = entry->plugin->OnCommand(command.handler, { args.begin() + 1, args.end() }, error);
+				opening = outer;
 			}
 			--depth;
 			if (!ok || new_conflict) {

@@ -301,6 +301,7 @@ namespace Plugins
 		HiddenCommands hidden;
 		std::set<std::string> hidden_huds; // Lowercase names of plugins, and "all".
 		bool keys_off = false;
+		const Plugin* opening = nullptr; // Runs the command of its menu now.
 		std::set<const void*> always_get_keys;
 		DemoData demo_data;
 		Mouse mouse;

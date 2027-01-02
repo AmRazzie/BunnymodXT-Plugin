@@ -4028,12 +4028,12 @@ static void TestPluginsMenu()
 	menu.Toggle(false);
 
 	// A plugin takes the pointer, and the level ends.
-	game.Write("alpha/main.lua", "bxt.command('alpha_show', function() bxt.mouse.show() end)");
+	game.Write("alpha/main.lua", "bxt.command('alpha_menu', function() bxt.mouse.show() end)");
 	manager.SetKeys(true);
 	manager.Load("alpha");
 	menu.Toggle(true);
 	user.Frame();
-	manager.OnCommand({ "alpha_show" });
+	manager.OnCommand({ "alpha_menu" });
 	menu.Draw();
 	user.Frame();
 	CHECK(!menu.IsOpen());
@@ -4095,6 +4095,7 @@ static void TestMenuBar()
 	)";
 	const std::string old = R"(
 		bxt.command('old_menu', function() bxt.mouse.show() end)
+		bxt.command('old_pins', function() print(bxt.mouse.show()) end)
 		bxt.on('mouse_lost', function() print('old lost') end)
 		bxt.on('hud', function() end)
 	)";
@@ -4168,6 +4169,13 @@ static void TestMenuBar()
 	engine.console.clear();
 	run("beta_menu");
 	CHECK(current() == "beta" && engine.Has("old lost"));
+	// An older plugin can't take the pointer from an open menu, only with the command of its menu.
+	engine.console.clear();
+	manager.OnCommand({ "old_pins" });
+	CHECK(engine.Has("false the menu of another plugin has the pointer") && current() == "beta");
+	run("old_menu");
+	CHECK(current() == "gamma" && engine.Has("beta lost"));
+	run("beta_menu");
 
 	// The menu of the plugin system closes the others, and the other way around.
 	manager.GetMenu().Toggle(true);
