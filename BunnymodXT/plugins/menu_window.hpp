@@ -46,10 +46,13 @@ namespace Plugins
 		Canvas::Area CornerArea(const Canvas::Area& window);
 		Canvas::Area RightArea(const Canvas::Area& window);
 		Canvas::Area BottomArea(const Canvas::Area& window);
-		Part PartAt(const Canvas::Area& window, float title_height, bool resizable, float x, float y);
+		// The room for buttons on the title bar counts as inside.
+		Part PartAt(const Canvas::Area& window, float title_height, float room, bool resizable, float x, float y);
+		Canvas::Area TitleRoom(const Canvas::Area& window, float title_height, float room);
 
 		// The parts that are drawn before what's inside, and after it.
-		void DrawTitle(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, const std::string& title, float pointer_x, float pointer_y);
+		void DrawTitle(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, const std::string& title, float room, float pointer_x,
+			float pointer_y);
 		void DrawFooter(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, const std::string& help);
 		void DrawFrame(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, bool resizable, float pointer_x, float pointer_y);
 		// Text in several lines. Returns the height.
@@ -76,6 +79,7 @@ namespace Plugins
 		float min_width = 0, min_height = 0, max_width = 0, max_height = 0;
 		bool resizable = true;
 		bool footer = false; // Room at the bottom for a help text.
+		float title_room = 0; // For buttons of the plugin on the title bar, left of the close button.
 	};
 
 	// The windows of the menus of plugins. It remembers where the player puts them, in a file.
@@ -85,7 +89,8 @@ namespace Plugins
 		explicit MenuWindows(Manager& manager, std::filesystem::path path);
 
 		// Draws the top of the window and gives the area inside. Returns false if the menu of the plugin isn't open.
-		bool Begin(const Plugin& plugin, const WindowOptions& options, Canvas::Area& inside);
+		// title is the room for buttons on the title bar.
+		bool Begin(const Plugin& plugin, const WindowOptions& options, Canvas::Area& inside, Canvas::Area& title);
 		// Draws the rest, above what the plugin has drawn in between.
 		void End(const Plugin& plugin, const std::string& help);
 		// A mouse button or the wheel. Returns true if it was for a window.
@@ -101,7 +106,7 @@ namespace Plugins
 			Key key;
 			std::string saved_as;
 			Canvas::Area area;
-			float title_height;
+			float title_height, title_room;
 			bool resizable, footer;
 			bool ended;
 		};

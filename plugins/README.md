@@ -259,9 +259,10 @@ end)
 | `min_width`, `min_height`, `max_width`, `max_height` | How far the player can resize it. |
 | `resizable` | `false` for a window that always has `width` and `height`. |
 | `footer` | `true` for room at the bottom for the text of `window_end`. |
+| `title_room` | Room on the title bar, left of the close button, for buttons of your own. |
 | `name` | Only for a second window of the same plugin, so that each keeps its own place. |
 
-The close button sends `"mouse_lost"`, so close the menu there like always. Clicks on the title, the close button and the edges don't come as `"key"` events. Don't put your own buttons there.
+The close button sends `"mouse_lost"`, so close the menu there like always. Clicks on the title, the close button and the edges don't come as `"key"` events. For buttons of your own on the title bar, ask for `title_room`. After the room inside, `window` also returns `x`, `y`, `width` and `height` of that room, and clicks there come as `"key"` events.
 
 ### The bar above menus, and one menu at a time
 

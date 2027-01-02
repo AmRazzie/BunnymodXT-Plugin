@@ -410,10 +410,11 @@ namespace Plugins
 			options.max_height = MenuNumber(given.max_height);
 			options.resizable = !given.fixed;
 			options.footer = given.footer != 0;
-			Canvas::Area area;
-			if (!self.manager.GetMenuWindows().Begin(self, options, area))
+			options.title_room = MenuNumber(given.title_room);
+			Canvas::Area area, title;
+			if (!self.manager.GetMenuWindows().Begin(self, options, area, title))
 				return 0;
-			*inside = { area.x, area.y, area.width, area.height };
+			*inside = { area.x, area.y, area.width, area.height, title.x, title.y, title.width, title.height };
 			return 1;
 		}
 

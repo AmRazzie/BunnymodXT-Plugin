@@ -48,6 +48,12 @@ namespace Plugins
 			return { window.x + window.width - CLOSE_WIDTH, window.y, CLOSE_WIDTH, title_height };
 		}
 
+		Canvas::Area TitleRoom(const Canvas::Area& window, float title_height, float room)
+		{
+			room = std::max(std::min(room, window.width - CLOSE_WIDTH), 0.0f);
+			return { window.x + window.width - CLOSE_WIDTH - room, window.y, room, title_height };
+		}
+
 		Canvas::Area CornerArea(const Canvas::Area& window)
 		{
 			return { window.x + window.width - CORNER, window.y + window.height - CORNER, CORNER + 2, CORNER + 2 };
@@ -63,7 +69,7 @@ namespace Plugins
 			return { window.x, window.y + window.height - THICK / 2, window.width, THICK };
 		}
 
-		Part PartAt(const Canvas::Area& window, float title_height, bool resizable, float x, float y)
+		Part PartAt(const Canvas::Area& window, float title_height, float room, bool resizable, float x, float y)
 		{
 			if (resizable) {
 				if (Has(CornerArea(window), x, y))
@@ -77,16 +83,19 @@ namespace Plugins
 				return Part::NONE;
 			if (Has(CloseArea(window, title_height), x, y))
 				return Part::CLOSE;
+			if (Has(TitleRoom(window, title_height, room), x, y))
+				return Part::INSIDE;
 			return y < window.y + title_height ? Part::TITLE : Part::INSIDE;
 		}
 
-		void DrawTitle(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, const std::string& title, float pointer_x, float pointer_y)
+		void DrawTitle(Canvas& canvas, const MenuTools& tools, const Canvas::Area& window, const std::string& title, float room, float pointer_x,
+			float pointer_y)
 		{
 			const auto& look = tools.settings.values;
 			const float height = TitleHeight(tools);
 			canvas.Fill(window, tools.Background(), 7);
 			canvas.Fill({ window.x, window.y, window.width, height }, look.title, 7);
-			canvas.Text({ window.x + 10, window.y, window.width - 60, height }, title, Font::MEDIUM_BOLD, look.text);
+			canvas.Text({ window.x + 10, window.y, std::max(window.width - 60 - room, 0.0f), height }, title, Font::MEDIUM_BOLD, look.text);
 			const auto close = CloseArea(window, height);
 			canvas.DrawIcon(close, Icon::CLOSE, Has(close, pointer_x, pointer_y) ? look.text : look.gray_text);
 		}
@@ -256,7 +265,7 @@ namespace Plugins
 		Save();
 	}
 
-	bool MenuWindows::Begin(const Plugin& plugin, const WindowOptions& options, Canvas::Area& inside)
+	bool MenuWindows::Begin(const Plugin& plugin, const WindowOptions& options, Canvas::Area& inside, Canvas::Area& title_area)
 	{
 		if (!plugin.menu_is_open || plugin.hud_hidden)
 			return false;
@@ -316,8 +325,9 @@ namespace Plugins
 		}
 
 		const auto area = MenuWindow::Layout(place, limits, screen_width, screen_height, tools.BarHeight());
-		MenuWindow::DrawTitle(tools.Open(plugin), tools, area, options.title, pointer_x, pointer_y);
-		drawing.push_back({ key, saved_as, area, title, limits.resizable, options.footer, false });
+		title_area = MenuWindow::TitleRoom(area, title, options.title_room);
+		MenuWindow::DrawTitle(tools.Open(plugin), tools, area, options.title, title_area.width, pointer_x, pointer_y);
+		drawing.push_back({ key, saved_as, area, title, title_area.width, limits.resizable, options.footer, false });
 		inside = { area.x, area.y + title, area.width, std::max(area.height - title - footer, 0.0f) };
 		return true;
 	}
@@ -355,7 +365,7 @@ namespace Plugins
 		for (auto window = shown.rbegin(); window != shown.rend(); ++window) {
 			if (window->key.first != owner)
 				continue;
-			const auto part = MenuWindow::PartAt(window->area, window->title_height, window->resizable, pointer_x, pointer_y);
+			const auto part = MenuWindow::PartAt(window->area, window->title_height, window->title_room, window->resizable, pointer_x, pointer_y);
 			if (part == MenuWindow::Part::NONE)
 				continue;
 			if (part == MenuWindow::Part::INSIDE)

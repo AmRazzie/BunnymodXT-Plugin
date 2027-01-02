@@ -1098,7 +1098,8 @@ namespace Plugins
 			return flag;
 		}
 
-		// bxt.menu.window({ title = ... }) returns x, y, width and height of the room inside, or nothing.
+		// bxt.menu.window({ title = ... }) returns x, y, width and height of the room inside, and of the room on the title
+		// bar, or nothing.
 		static int MenuWindowBegin(lua_State* L)
 		{
 			RequireEvent(L, Event::HUD, "hud");
@@ -1114,14 +1115,19 @@ namespace Plugins
 			options.max_height = WindowNumber(L, "max_height");
 			options.resizable = WindowFlag(L, "resizable", true);
 			options.footer = WindowFlag(L, "footer", false);
-			Canvas::Area inside;
-			if (!Self(L).manager.GetMenuWindows().Begin(Self(L), options, inside))
+			options.title_room = WindowNumber(L, "title_room");
+			Canvas::Area inside, title;
+			if (!Self(L).manager.GetMenuWindows().Begin(Self(L), options, inside, title))
 				return 0;
 			lua_pushnumber(L, inside.x);
 			lua_pushnumber(L, inside.y);
 			lua_pushnumber(L, inside.width);
 			lua_pushnumber(L, inside.height);
-			return 4;
+			lua_pushnumber(L, title.x);
+			lua_pushnumber(L, title.y);
+			lua_pushnumber(L, title.width);
+			lua_pushnumber(L, title.height);
+			return 8;
 		}
 
 		// bxt.menu.window_end([help])

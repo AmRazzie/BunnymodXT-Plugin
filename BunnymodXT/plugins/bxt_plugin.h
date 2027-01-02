@@ -177,12 +177,15 @@ typedef struct bxt_menu_window
 	float min_width, min_height, max_width, max_height; /* For resizing, 0 for no special limit. */
 	int fixed; /* 1 if the player can't resize it. It always has width and height then. */
 	int footer; /* 1 for room at the bottom for the help text of menu_window_end(). */
+	float title_room; /* For buttons of your own on the title bar, left of the close button. */
 } bxt_menu_window;
 
 /* The room inside of a window, below its title and above its footer. */
 typedef struct bxt_menu_area
 {
 	float x, y, width, height;
+	/* The room for your buttons on the title bar, as wide as title_room. */
+	float title_x, title_y, title_width, title_height;
 } bxt_menu_area;
 
 typedef void (BXT_CALL *bxt_event_fn)(bxt_plugin* plugin, const char* text, void* user);
@@ -481,7 +484,7 @@ typedef struct bxt_api
 	 * Returns 0 if there's nothing to draw, which is when the menu isn't open with menu_open(1) or the plugin is hidden.
 	 * Don't call menu_window_end then.
 	 *
-	 * Clicks on the title, the close button and the edges aren't sent to the plugin. The close button closes the menu
+	 * Clicks on the title, the close button and the edges aren't sent to the plugin, but the ones in title_room are. The close button closes the menu
 	 * with BXT_EVENT_MOUSE_LOST.
 	 */
 	int (BXT_CALL *menu_window_begin)(bxt_plugin* plugin, const bxt_menu_window* window, bxt_menu_area* inside);

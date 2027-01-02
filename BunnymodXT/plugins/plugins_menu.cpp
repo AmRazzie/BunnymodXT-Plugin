@@ -733,7 +733,7 @@ namespace Plugins
 		const float TITLE_HEIGHT = MenuWindow::TitleHeight(tools), FOOTER_HEIGHT = MenuWindow::FooterHeight(tools);
 		window = MenuWindow::Layout(Place(), Limits(), screen_width, screen_height, tools.BarHeight());
 
-		MenuWindow::DrawTitle(*canvas, tools, window, "Plugins", pointer_x, pointer_y);
+		MenuWindow::DrawTitle(*canvas, tools, window, "Plugins", 0, pointer_x, pointer_y);
 		const Area title = { window.x, window.y, window.width, TITLE_HEIGHT };
 		targets.push_back({ title, nullptr, Dragged(MenuWindow::Part::TITLE, screen_width, screen_height), nullptr });
 		const Area close = MenuWindow::CloseArea(window, TITLE_HEIGHT);

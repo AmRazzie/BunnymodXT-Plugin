@@ -3567,6 +3567,53 @@ static void TestMenuExample()
 	CHECK(manager.GetLoaded().size() == 1);
 }
 
+// Buttons of a plugin on the title bar of its window.
+static void TestWindowTitle()
+{
+	Game game;
+	auto& engine = game.engine;
+	auto& manager = *game.manager;
+	auto& mouse = manager.GetMouse();
+	FakeMouse::Start(engine);
+	game.Write("test/main.lua", R"(
+		local menu = bxt.menu
+		bxt.command("test_menu", function() menu.open(true) bxt.mouse.show() end)
+		bxt.on("key", function(key, down) print(key, down) end)
+		bxt.on("hud", function()
+			local x, y, w, h, tx, ty, tw, th = menu.window({ title = "Test", width = 300, height = 100, title_room = 80 })
+			if x then
+				print(y - ty == th, w, h, math.round(tx - x), tw, th)
+				menu.window_end()
+			end
+		end)
+	)");
+	TurnOnAll(manager);
+	const auto frame = [&] {
+		game.Hud();
+		manager.DrawOverlay();
+	};
+	manager.OnCommand({ "test_menu" });
+	engine.console.clear();
+	frame();
+	// The window starts where the Plugins menu does: at 10 and 53.
+	CHECK(engine.Has("true 300 100 190 80 28"));
+	const auto click = [&](int x, int y) {
+		int now_x = 0, now_y = 0;
+		CHECK(mouse.Place(now_x, now_y));
+		FakeMouse::right = x - now_x;
+		FakeMouse::down = y - now_y;
+		FakeMouse::Move();
+		frame();
+		engine.console.clear();
+		mouse.TakeKey(K_MOUSE1, true);
+		mouse.TakeKey(K_MOUSE1, false);
+	};
+	click(230, 66); // The room for buttons.
+	CHECK(engine.Has("mouse1 true"));
+	click(100, 66); // The title.
+	CHECK(!engine.Has("mouse1"));
+}
+
 // What scripts get for their menus.
 static void TestMenuDrawing()
 {
@@ -4310,6 +4357,7 @@ int main()
 	TestMouse();
 	TestStillPointer();
 	TestMenuExample();
+	TestWindowTitle();
 	TestMenuDrawing();
 	TestCanvas();
 	TestPluginsMenu();
