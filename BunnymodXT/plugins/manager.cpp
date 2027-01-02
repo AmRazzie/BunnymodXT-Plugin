@@ -50,7 +50,8 @@ namespace Plugins
 		, hidden(engine, hooks)
 		, demo_data(engine, hooks)
 		, mouse(engine, hooks)
-		, menu(std::make_unique<PluginsMenu>(*this, this->folder))
+		, menu_tools(engine, this->folder)
+		, menu(std::make_unique<PluginsMenu>(*this))
 	{
 		mouse.keys_off = [this] { return keys_off; };
 		mouse.tell = [this](const Plugin* plugin, Event event, const char* text) {
@@ -139,6 +140,7 @@ namespace Plugins
 			info.version = get("version");
 			info.author = get("author");
 			info.description = get("description");
+			info.menu = get("menu");
 
 			const auto api = document.FindMember("api");
 			if (api != document.MemberEnd() && (!api->value.IsInt() || api->value.GetInt() > API_VERSION))
@@ -567,6 +569,7 @@ namespace Plugins
 
 		measuring.erase(entry.plugin.get());
 		mouse.Forget(*entry.plugin);
+		menu_tools.Close(*entry.plugin, false);
 
 		const Loaded loaded{ entry.plugin->info.name, entry.plugin->info.version, entry.plugin->hash };
 		if (entry.plugin->Stop()) {
@@ -979,7 +982,10 @@ namespace Plugins
 				: event == Event::FRAME ? times.frame : times.other_events;
 			std::string error;
 			const Timer timer(*this, seconds);
-			if (!entry->plugin->OnEvent(event, text, error) || new_conflict) {
+			const bool ok = entry->plugin->OnEvent(event, text, error) && !new_conflict;
+			if (event == Event::HUD || event == Event::LABELS)
+				menu_tools.Close(*entry->plugin, ok && !entry->plugin->hud_hidden);
+			if (!ok) {
 				Fail(*entry, error);
 				failed = true;
 			}

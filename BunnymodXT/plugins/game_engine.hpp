@@ -41,6 +41,7 @@ namespace Plugins
 		void CVarSet(CVar* cvar, const std::string& value) override;
 		bool FindCVar(const std::string& name, std::string& value) override;
 		float* CVarNumber(const char* name) override;
+		std::string KeyFor(const std::string& command) override;
 		bool RegisterCommand(const std::string& name) override;
 
 		const char* FindAlias(const std::string& name) override;

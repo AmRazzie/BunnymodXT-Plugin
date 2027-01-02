@@ -14,7 +14,7 @@ namespace Plugins
 	class Manager;
 
 	// For both scripts and native plugins. Increase it when adding something to either.
-	constexpr int API_VERSION = 10;
+	constexpr int API_VERSION = 11;
 
 	enum class Event
 	{
@@ -56,6 +56,7 @@ namespace Plugins
 		std::string version;
 		std::string author;
 		std::string description;
+		std::string menu; // The command that opens its menu, if it has one.
 		std::string error; // Why it can't be loaded.
 	};
 

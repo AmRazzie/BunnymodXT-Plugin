@@ -29,7 +29,7 @@ Older versions had an `unloaded` list instead. It's converted the first time the
 
 ### The menu
 
-`bxt_plugins_menu` opens a menu in a loaded level, where you can turn plugins on and off and change their settings with the mouse. Give it a key with `bind F7 bxt_plugins_menu`. It also works while plugins or their keybinds are off. You can still walk while it's open. Press Esc to close it.
+`bxt_plugins_menu` opens a menu in a loaded level, where you can turn plugins on and off and change their settings with the mouse. Give it a key under Options, or with `bind F7 bxt_plugins_menu`. Pull its corner or edges to change its size. If a plugin has its own menu, a button opens it. It also works while plugins or their keybinds are off. You can still walk while it's open. Press Esc to close it.
 
 Close the menu of another plugin first if that plugin moves its pointer itself, without the plugin system.
 
@@ -70,7 +70,7 @@ Included here:
 - `tankfird`: the features from Tankfird's version of Bunnymod XT.
 - `hlinspect`: shows monster schedules, routes, sounds, scripted sequences and nodes. A port of HLInspect, under the GNU GPL version 3.
 - `strafe-guide`: shows whether you strafe too slow or too fast, the timing of your jumps and scrolling, and the time you lose.
-- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 10.
+- `menu-example`: a small menu with the mouse, for writing your own. Open it with `bxt_menu_example`. Needs API 11.
 - `native-example`: the speed meter as a native plugin, which has to be compiled first.
 
 ## Writing a script
@@ -92,10 +92,10 @@ Commands and variables have the same name in the console as in the script, so fe
 
 If a script has an error, it's unloaded, and the console shows the file and the line. The same happens if one call takes longer than 250 ms, or if the script uses more than 64 MB of memory. Scripts can't start programs, and the only files they can write are text files in their own folder.
 
-The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `10`:
+The optional `plugin.json` has text for `bxt_plugins_info`. `api` is the lowest plugin API version the plugin needs, currently `11`. `menu` is the command that opens the plugin's menu, and then the Plugins menu has a button for it:
 
 ```json
-{ "version": "1.0", "author": "You", "description": "What it does.", "api": 1 }
+{ "version": "1.0", "author": "You", "description": "What it does.", "menu": "bxt_my_menu", "api": 1 }
 ```
 
 ### Basics
@@ -174,7 +174,7 @@ A plugin can show a mouse pointer and use the mouse and the keys for its menu. I
 
 | Function | |
 | --- | --- |
-| `bxt.mouse.show([speed])` | Shows the pointer in the middle of the screen. The mouse doesn't turn the player until it's hidden again. The speed is from 0.05 to 20, with 1 as normal. Returns `true`, or `false` and the reason, for example if no level is loaded. |
+| `bxt.mouse.show([speed])` | Shows the pointer in the middle of the screen. The mouse doesn't turn the player until it's hidden again. The speed is from 0.05 to 20, with 1 as normal. Without it, the player's own speed for menus is used. Returns `true`, or `false` and the reason, for example if no level is loaded. |
 | `bxt.mouse.hide()` | Gives the mouse and the keys back to the game. |
 | `bxt.mouse.position()` | `x` and `y` on the HUD, or `nil` if this plugin doesn't show the pointer. |
 
@@ -205,10 +205,32 @@ end)
 - Return `true` from `"key"` to keep a pressed key from the game. The others still do what they are bound to, so the player can walk while the menu is open, and the key that has opened the menu runs its command again.
 - The game never gets the mouse buttons, the wheel and Esc while the pointer is shown. The plugin never gets the key for the console.
 - The system repeats keys that are held down, and then `"key"` comes again with `true`.
-- Only one plugin at a time has the pointer. It gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
+- Only one plugin at a time has the pointer, so only one menu is open. The Plugins menu follows the same rule. The plugin gets `"mouse_lost"` at the next frame if another plugin shows it, if the player presses Esc and the plugin doesn't keep it, after `bxt_plugins_hud` or `bxt_plugins_keys` turn it off, or when the player leaves the level. If the plugin is unloaded or has an error, everything goes back to the game too.
 - While the console is open, the game has the mouse and the keys, and the menu gets them back after that.
 - While a demo plays, the game opens its own menu for every key that the plugin doesn't keep, and the key for your menu needs `bxt_allow_keypresses_in_demo 1`.
 - On Linux the pointer can't be shown yet.
+
+### Menus that look like the Plugins menu
+
+With these functions a menu gets the font, the colors, the size and the transparency that the player has chosen for all menus. Needs API 11.
+
+All places and sizes are in units. With a menu size of 100% a unit is one pixel, and with 125% it's 1.25 pixels, so your menu doesn't have to care about the resolution. The screen is `look().width` units wide.
+
+| Function | |
+| --- | --- |
+| `bxt.menu.look()` | A table with `width` and `height` of the screen, `scale`, `text_size`, `row_height` and `cursor_speed`. Get it every time you draw, because the player can change it. |
+| `bxt.menu.fill(x, y, width, height, color [, radius [, opacity]])` | A filled box. The radius of its corners is 0, 4, 7 or 8. |
+| `bxt.menu.border(x, y, width, height, color [, radius [, opacity]])` | The line around a box. |
+| `bxt.menu.text(x, y, width, height, text, color [, font [, align]])` | Text in the middle of the height. If it's too long it ends with "…". The font is `"normal"`, `"bold"`, `"small"`, `"small_bold"`, `"title"` or `"large"`, and align is `"left"`, `"middle"` or `"right"`. |
+| `bxt.menu.text_width(text [, font])` | |
+| `bxt.menu.circle(x, y, diameter, color [, opacity])` | Around this point. The diameter is 10 or 14. |
+| `bxt.menu.icon(x, y, width, height, name, color [, opacity])` | In the middle of this area. The names are `"close"`, `"down"`, `"pin"`, `"lock"`, `"unlock"`, `"play"`, `"pause"`, `"back"`, `"forward"`, `"previous"`, `"next"`, `"folder"`, `"record"`, `"plus"`, `"minus"` and `"check"`. |
+| `bxt.menu.clip(x, y, width, height)`, `bxt.menu.unclip()` | Nothing is drawn outside of the area until `unclip`. For lists that scroll. |
+| `bxt.menu.mouse()` | Like `bxt.mouse.position()`, but in units. |
+
+- A color is a name from the player's look: `"accent"`, `"background"`, `"title"`, `"control"`, `"text"`, `"gray_text"`, `"border"`, `"divider"` or `"error"`. It can also be your own, such as `"#FFB01A"` or `"#FFB01A80"` with its opacity at the end. The opacity argument is from 0 to 1.
+- `look`, `text_width` and `mouse` work everywhere, and the others only in `"hud"` and `"labels"`.
+- [`menu-example`](menu-example/main.lua) has switches, a slider and a window that can be moved.
 
 ### Entities
 
@@ -294,6 +316,8 @@ Since API 9 the player can hide everything that a plugin draws, and turn off the
 - Close an open menu in both cases, so that it doesn't keep the mouse or the keys.
 
 Since API 10 a native plugin can also show the mouse pointer for a menu with `mouse_show`, get the keys with `BXT_EVENT_KEY`, and draw boxes with `fill_box`. It works like in [scripts](#menus-with-the-mouse), and hides the pointer by itself in the cases above.
+
+Since API 11 a native plugin can draw menus that look like the Plugins menu, like [scripts](#menus-that-look-like-the-plugins-menu). Draw between `menu_begin` and `menu_end`. `menu_look` gives the player's colors and sizes.
 
 After `bxt_plugins_unload`, the plugin is off right away, but its library stays in memory for about 0.1 seconds, until the game has left its code. Loading the plugin again waits for that. If the plugin has its own threads, stop them in `BXT_EVENT_UNLOAD`.
 

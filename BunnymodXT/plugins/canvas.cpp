@@ -33,12 +33,13 @@ namespace Plugins
 		struct FontInfo
 		{
 			const unsigned char* data;
-			float size;
+			float size; // When normal text has NORMAL_SIZE.
 		};
+		constexpr float NORMAL_SIZE = 13;
 		const FontInfo& InfoOf(Font font)
 		{
 			static const FontInfo fonts[] = {
-				{ FONT_REGULAR, 12 }, { FONT_BOLD, 12 }, { FONT_REGULAR, 13 }, { FONT_BOLD, 13 }, { FONT_BOLD, 14 }, { FONT_BOLD, 18 },
+				{ FONT_REGULAR, 12 }, { FONT_BOLD, 12 }, { FONT_REGULAR, NORMAL_SIZE }, { FONT_BOLD, NORMAL_SIZE }, { FONT_BOLD, 14 }, { FONT_BOLD, 18 },
 			};
 			static_assert(std::size(fonts) == static_cast<size_t>(Font::COUNT));
 			return fonts[static_cast<size_t>(font)];
@@ -173,12 +174,13 @@ namespace Plugins
 		return letters;
 	}
 
-	Atlas::Atlas(float scale)
+	Atlas::Atlas(float scale, int text_size)
 		: scale(scale)
+		, text_size(text_size)
 		, border_width(std::max(1, static_cast<int>(scale)))
 	{
 		// Wide enough for all sizes, and it gets higher when it's full.
-		picture.width = 1024;
+		picture.width = text_size * scale > 24 ? 2048 : 1024;
 		picture.height = 128;
 		picture.alpha.resize(static_cast<size_t>(picture.width) * picture.height);
 
@@ -221,14 +223,16 @@ namespace Plugins
 		return place;
 	}
 
-	float Atlas::Size(Font font, float scale)
+	float Atlas::Size(Font font) const
 	{
-		return InfoOf(font).size * scale;
+		return std::round(InfoOf(font).size * text_size / NORMAL_SIZE) * scale;
 	}
 
-	int Atlas::Shifts(Font font, float scale)
+	int Atlas::Shifts(Font font) const
 	{
-		return Size(font, scale) < 20 ? 4 : 2;
+		// In big text nobody sees a part of a pixel, and the picture has to fit in the memory of the graphics card.
+		const float size = Size(font);
+		return size < 20 ? 4 : size < 34 ? 2 : 1;
 	}
 
 	void Atlas::AddFont(Font font)
@@ -237,8 +241,8 @@ namespace Plugins
 		stbtt_fontinfo file;
 		if (!stbtt_InitFont(&file, info.data, 0))
 			return;
-		const float size = stbtt_ScaleForMappingEmToPixels(&file, Size(font, scale));
-		const int shifts = Shifts(font, scale);
+		const float size = stbtt_ScaleForMappingEmToPixels(&file, Size(font));
+		const int shifts = Shifts(font);
 
 		// Every letter that the font has. The dots are for text that doesn't fit.
 		std::vector<int> letters;
@@ -455,8 +459,8 @@ namespace Plugins
 			pen += (room - width) / (align == Align::MIDDLE ? 2 : 1);
 		// Capital letters are in the middle.
 		constexpr float CAPITAL_HEIGHT = 1490.0f / 2048;
-		const int baseline = Round((area.y + area.height / 2) * scale + Atlas::Size(font, scale) * CAPITAL_HEIGHT / 2);
-		const int shifts = Atlas::Shifts(font, scale);
+		const int baseline = Round((area.y + area.height / 2) * scale + atlas.Size(font) * CAPITAL_HEIGHT / 2);
+		const int shifts = atlas.Shifts(font);
 		for (const int letter : letters) {
 			const auto& glyph = atlas.GetGlyph(font, letter);
 			const int step = Round(pen * shifts);

@@ -70,7 +70,11 @@ jobs:
 
     container:
       image: bilelmoussaoui/flatpak-github-actions:freedesktop-22.08
-      options: --privileged
+      # [Plugins] Changed start: Flatpak can't update what's already in the image on some of GitHub's computers ("Invalid
+      # cross-device link"), because it's in the layers of the image. With a volume, Docker copies it to a normal folder first.
+      # [Plugins] Original: options: --privileged
+      options: --privileged --volume /var/lib/flatpak
+      # [Plugins] Changed end.
 
     steps:
     - uses: actions/checkout@v7

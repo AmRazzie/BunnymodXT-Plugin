@@ -261,6 +261,13 @@ namespace Plugins
 		return cvar ? &cvar->value : nullptr;
 	}
 
+	std::string GameEngine::KeyFor(const std::string& command)
+	{
+		const auto functions = ClientDLL::GetInstance().pEngfuncs;
+		const auto key = functions && functions->Key_LookupBinding ? functions->Key_LookupBinding(command.c_str()) : nullptr;
+		return key ? key : "";
+	}
+
 	void GameEngine::ForgetCVars()
 	{
 		cvars.clear();

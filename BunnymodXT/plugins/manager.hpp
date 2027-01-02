@@ -15,6 +15,7 @@
 #include "demo_data.hpp"
 #include "hidden_commands.hpp"
 #include "hook_points.hpp"
+#include "menu_tools.hpp"
 #include "mouse.hpp"
 #include "plugin.hpp"
 
@@ -102,6 +103,7 @@ namespace Plugins
 		FunctionHooks& Hooks() { return hooks; }
 		// The pointer and the keys for the menus of plugins.
 		Mouse& GetMouse() { return mouse; }
+		MenuTools& GetMenuTools() { return menu_tools; }
 
 		// For the menu of the plugin system.
 		PluginsMenu& GetMenu() { return *menu; }
@@ -282,6 +284,7 @@ namespace Plugins
 		std::set<const void*> always_get_keys;
 		DemoData demo_data;
 		Mouse mouse;
+		MenuTools menu_tools;
 		std::unique_ptr<PluginsMenu> menu;
 		int changes = 0;
 		const std::string* demo_block = nullptr;

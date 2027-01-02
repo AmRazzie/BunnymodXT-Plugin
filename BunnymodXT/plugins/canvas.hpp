@@ -19,6 +19,7 @@ namespace Plugins
 {
 	enum class Font
 	{
+		// These are the sizes for a text size of 13. They all change with it.
 		SMALL, SMALL_BOLD, // 12 pixels.
 		MEDIUM, MEDIUM_BOLD, // 13 pixels.
 		TITLE, // 14 pixels, bold.
@@ -34,8 +35,8 @@ namespace Plugins
 	class Atlas
 	{
 	public:
-		// The scale is one of the steps from MenuScale().
-		explicit Atlas(float scale);
+		// The scale is in steps of a quarter, like from MenuScale().
+		Atlas(float scale, int text_size);
 
 		struct Place
 		{
@@ -51,16 +52,17 @@ namespace Plugins
 
 		const Picture& GetPicture() const { return picture; }
 		const Glyph& GetGlyph(Font font, int letter) const;
-		static int Shifts(Font font, float scale);
+		int Shifts(Font font) const;
 		// Only the corner at the top left. Radius is in pixels of the screen.
 		const Place& Corner(int radius, bool border) const;
 		const Place& Circle(int diameter) const;
 		const Place& GetIcon(Icon icon) const { return icons[static_cast<size_t>(icon)]; }
 		const Place& White() const { return white; }
 		float Scale() const { return scale; }
+		int TextSize() const { return text_size; }
 		int BorderWidth() const { return border_width; }
 		// The size of the font in pixels of the screen.
-		static float Size(Font font, float scale);
+		float Size(Font font) const;
 
 	private:
 		Place Add(int width, int height);
@@ -71,7 +73,7 @@ namespace Plugins
 		void AddIcon(Icon icon);
 
 		const float scale;
-		const int border_width;
+		const int text_size, border_width;
 		Picture picture;
 		int shelf_x = 0, shelf_y = 0, shelf_height = 0;
 		Place white;
@@ -109,9 +111,11 @@ namespace Plugins
 
 		// Nothing is drawn outside of this until PopClip(), and also not outside of the ones before it.
 		void PushClip(const Area& area);
-		void PopClip() { clips.pop_back(); }
+		void PopClip() { if (!clips.empty()) clips.pop_back(); }
 
 		const std::vector<Vertex>& Vertices() const { return vertices; }
+		// The clips stay.
+		void Clear() { vertices.clear(); }
 
 	private:
 		struct Pixels

@@ -20,10 +20,12 @@ namespace Plugins
 			const char* about;
 		};
 		constexpr Number NUMBERS[] = {
-			{ "size", &MenuSettings::size, 0, MenuSettings::MAX_SIZE, "The size of the menus in percent: 100, 125, 150, 175 or 200. 0 fits your resolution." },
-			{ "text_size", &MenuSettings::text_size, 12, 13, "12 or 13." },
-			{ "row_height", &MenuSettings::row_height, MenuSettings::MIN_ROW, MenuSettings::MAX_ROW, "The height of each row, from 22 to 36." },
-			{ "transparency", &MenuSettings::transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through the menus, from 0 to 80 percent." },
+			{ "size", &MenuSettings::size, 0, MenuSettings::MAX_SIZE, "The size of the menus in percent, from 75 to 300 in steps of 25. 0 fits your resolution." },
+			{ "text_size", &MenuSettings::text_size, MenuSettings::MIN_TEXT, MenuSettings::MAX_TEXT, "The size of the text, from 10 to 20." },
+			{ "row_height", &MenuSettings::row_height, MenuSettings::MIN_ROW, MenuSettings::MAX_ROW, "The height of each row, from 18 to 60. Rows are always high enough for the text." },
+			{ "transparency", &MenuSettings::transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through the menus, from 0 to 95 percent." },
+			{ "width", &MenuSettings::width, MenuSettings::MIN_WIDTH, MenuSettings::MAX_WIDTH, "The width of the Plugins menu. You can also pull its edges with the mouse." },
+			{ "height", &MenuSettings::height, MenuSettings::MIN_HEIGHT, MenuSettings::MAX_HEIGHT, "" },
 		};
 		struct Decimal
 		{
@@ -33,7 +35,7 @@ namespace Plugins
 			const char* about;
 		};
 		constexpr Decimal DECIMALS[] = {
-			{ "cursor_speed", &MenuSettings::cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, "How fast the cursor moves, from 0.2 to 4." },
+			{ "cursor_speed", &MenuSettings::cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, "How fast the cursor moves, from 0.1 to 10." },
 			{ "x", &MenuSettings::x, 0, 1, "Where the Plugins menu is: 0 is left and 1 is right." },
 			{ "y", &MenuSettings::y, 0, 1, "0 is at the top and 1 at the bottom." },
 		};
@@ -63,16 +65,17 @@ namespace Plugins
 			std::snprintf(text, sizeof(text), "#%02X%02X%02X", ToByte(color.r), ToByte(color.g), ToByte(color.b));
 			return text;
 		}
-
-		bool FromText(const std::string& text, Color& color)
-		{
-			if (text.size() != 7 || text[0] != '#' || !std::all_of(text.begin() + 1, text.end(), [](unsigned char c) { return std::isxdigit(c); }))
-				return false;
-			const auto number = std::strtoul(text.c_str() + 1, nullptr, 16);
-			color = { (number >> 16 & 0xFF) / 255.0f, (number >> 8 & 0xFF) / 255.0f, (number & 0xFF) / 255.0f, 1 };
-			return true;
-		}
 	}
+
+	bool ColorFromText(const std::string& text, Color& color)
+	{
+		if (text.size() != 7 || text[0] != '#' || !std::all_of(text.begin() + 1, text.end(), [](unsigned char c) { return std::isxdigit(c); }))
+			return false;
+		const auto number = std::strtoul(text.c_str() + 1, nullptr, 16);
+		color = { (number >> 16 & 0xFF) / 255.0f, (number >> 8 & 0xFF) / 255.0f, (number & 0xFF) / 255.0f, 1 };
+		return true;
+	}
+
 
 	bool MenuSettings::operator==(const MenuSettings& other) const
 	{
@@ -154,7 +157,7 @@ namespace Plugins
 			}
 		for (const auto& color : COLORS)
 			if (const auto value = find(color.name))
-				if (!value->IsString() || !FromText(value->GetString(), values.*color.value))
+				if (!value->IsString() || !ColorFromText(value->GetString(), values.*color.value))
 					wrong = color.name;
 		// Text and pictures are only sharp in these sizes.
 		if (values.size > 0)
