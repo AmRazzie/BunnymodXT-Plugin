@@ -22,10 +22,9 @@ namespace Plugins
 	// Turns the plugins on if they were on when the game was closed. Called when the engine runs its commands,
 	// so the first time is before the config files.
 	void Restore();
-	// A picture of a menu in the new style, which the player turns on with bxt_plugins_test_panel: 0 is off, 1 has text of
-	// 12 pixels and 2 of 13. Without a number it goes to the next one.
-	void SetTestPanel(std::optional<int> mode, int percent = 0);
-	void DrawTestPanel();
+	// Opens or closes the menu of the plugin system. Without a value it changes to the other one.
+	void ToggleMenu(std::optional<bool> open = {});
+	void DrawMenu();
 	// Unloads everything before the engine goes away.
 	void OnEngineUnload();
 

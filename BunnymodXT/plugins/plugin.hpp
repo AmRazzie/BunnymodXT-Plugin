@@ -81,6 +81,8 @@ namespace Plugins
 		uint64_t hash;
 		// Nothing that the plugin draws is shown. Set by the manager.
 		bool hud_hidden = false;
+		// It's the plugin system's own menu, which always works.
+		bool built_in = false;
 
 	protected:
 		void AddToHash(const std::string& contents);

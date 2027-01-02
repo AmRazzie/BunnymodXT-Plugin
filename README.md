@@ -33,7 +33,7 @@ Files with changed lines:
 
 | File | Changed | Added |
 | --- | --- | --- |
-| `BunnymodXT/modules/ClientDLL.cpp`, `BunnymodXT/modules/ClientDLL.hpp` | The hook of `HUD_AddEntity` ignores calls from the client library itself, which crashed Gunman Chronicles | Runs plugins every frame, and when drawing the HUD and the world |
+| `BunnymodXT/modules/ClientDLL.cpp`, `BunnymodXT/modules/ClientDLL.hpp` | The hook of `HUD_AddEntity` ignores calls from the client library itself, which crashed Gunman Chronicles | Runs plugins every frame, and when drawing the HUD and the world, and draws the menu of the plugin system |
 | `BunnymodXT/runtime_data.hpp` | `PluginStatus` at the end of the types of data in demos | The name, version and hash of a plugin in a demo |
 | `CMakeLists.txt` | Links with Luau, and with `dl` on Linux | Builds Luau, the plugin system and its tests, and names the DLL `BunnymodXT-Plugin.dll` |
 | `.github/workflows/main.yml` | The name of the DLL and its downloads | |
@@ -46,7 +46,7 @@ Original files where code was only added:
 | --- | --- |
 | `.gitmodules` | The Luau submodule |
 | `BunnymodXT/hud_custom.cpp`, `BunnymodXT/hud_custom.hpp` | Tells plugins when the timer starts, stops and resets, and lets them draw text and read the player's info |
-| `BunnymodXT/modules/HwDLL.cpp`, `BunnymodXT/modules/HwDLL.hpp` | The plugin commands, including the ones that hide the HUDs of plugins and turn their keybinds off, turning plugins on at the start and unloading them at the end, telling them when a map loads, recording them in demos, and giving them the engine's variables |
+| `BunnymodXT/modules/HwDLL.cpp`, `BunnymodXT/modules/HwDLL.hpp` | The plugin commands, including the one that opens the menu of the plugin system and the ones that hide the HUDs of plugins and turn their keybinds off, turning plugins on at the start and unloading them at the end, telling them when a map loads, recording them in demos, and giving them the engine's variables |
 | `BunnymodXT/modules/ServerDLL.cpp`, `BunnymodXT/modules/ServerDLL.hpp` | Tells plugins when the player is stuck |
 | `BunnymodXT/stdafx.hpp` | Lets native plugins use every hook that is made with the `HOOK_DECL` and `HOOK_DEF` macros |
 | `BunnymodXT/runtime_data.cpp` | Writes plugins to demos and reads them |

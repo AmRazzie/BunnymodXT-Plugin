@@ -1,0 +1,212 @@
+// [Plugins] Added start: this whole file is new, it isn't in the original Bunnymod XT.
+#include "../stdafx.hpp"
+
+#include "menu_settings.hpp"
+
+#include <rapidjson/document.h>
+#include <rapidjson/error/en.h>
+
+#include "plugin.hpp"
+
+namespace Plugins
+{
+	namespace
+	{
+		struct Number
+		{
+			const char* name;
+			int MenuSettings::* value;
+			int min, max;
+			const char* about;
+		};
+		constexpr Number NUMBERS[] = {
+			{ "size", &MenuSettings::size, 0, MenuSettings::MAX_SIZE, "The size of the menus in percent: 100, 125, 150, 175 or 200. 0 fits your resolution." },
+			{ "text_size", &MenuSettings::text_size, 12, 13, "12 or 13." },
+			{ "row_height", &MenuSettings::row_height, MenuSettings::MIN_ROW, MenuSettings::MAX_ROW, "The height of each row, from 22 to 36." },
+			{ "transparency", &MenuSettings::transparency, 0, MenuSettings::MAX_TRANSPARENCY, "How much of the game you see through the menus, from 0 to 80 percent." },
+		};
+		struct Decimal
+		{
+			const char* name;
+			float MenuSettings::* value;
+			float min, max;
+			const char* about;
+		};
+		constexpr Decimal DECIMALS[] = {
+			{ "cursor_speed", &MenuSettings::cursor_speed, MenuSettings::MIN_SPEED, MenuSettings::MAX_SPEED, "How fast the cursor moves, from 0.2 to 4." },
+			{ "x", &MenuSettings::x, 0, 1, "Where the Plugins menu is: 0 is left and 1 is right." },
+			{ "y", &MenuSettings::y, 0, 1, "0 is at the top and 1 at the bottom." },
+		};
+		struct Colored
+		{
+			const char* name;
+			Color MenuSettings::* value;
+			const char* about;
+		};
+		constexpr Colored COLORS[] = {
+			{ "accent_color", &MenuSettings::accent, "Selected things, switches and sliders." },
+			{ "background_color", &MenuSettings::background, "" },
+			{ "title_color", &MenuSettings::title, "" },
+			{ "control_color", &MenuSettings::control, "Buttons and the empty part of sliders." },
+			{ "text_color", &MenuSettings::text, "" },
+			{ "gray_text_color", &MenuSettings::gray_text, "Explanations and less important text." },
+		};
+
+		int ToByte(float value)
+		{
+			return static_cast<int>(std::lround(value * 255));
+		}
+
+		std::string ToText(const Color& color)
+		{
+			char text[8];
+			std::snprintf(text, sizeof(text), "#%02X%02X%02X", ToByte(color.r), ToByte(color.g), ToByte(color.b));
+			return text;
+		}
+
+		bool FromText(const std::string& text, Color& color)
+		{
+			if (text.size() != 7 || text[0] != '#' || !std::all_of(text.begin() + 1, text.end(), [](unsigned char c) { return std::isxdigit(c); }))
+				return false;
+			const auto number = std::strtoul(text.c_str() + 1, nullptr, 16);
+			color = { (number >> 16 & 0xFF) / 255.0f, (number >> 8 & 0xFF) / 255.0f, (number & 0xFF) / 255.0f, 1 };
+			return true;
+		}
+	}
+
+	bool MenuSettings::operator==(const MenuSettings& other) const
+	{
+		const auto same = [&](const auto& list) {
+			return std::all_of(std::begin(list), std::end(list), [&](const auto& item) { return this->*item.value == other.*item.value; });
+		};
+		return same(NUMBERS) && same(DECIMALS)
+			&& std::all_of(std::begin(COLORS), std::end(COLORS), [&](const auto& item) { return ToText(this->*item.value) == ToText(other.*item.value); });
+	}
+
+	MenuSettingsFile::MenuSettingsFile(IEngine& engine, std::filesystem::path path)
+		: path(std::move(path))
+		, engine(engine)
+	{
+	}
+
+	bool MenuSettingsFile::Changed()
+	{
+		std::error_code ec;
+		const auto new_time = std::filesystem::last_write_time(path, ec);
+		const bool now = !ec;
+		const auto new_size = now ? std::filesystem::file_size(path, ec) : 0;
+		if (now == exists && (!now || (new_time == time && new_size == size)))
+			return false;
+		exists = now;
+		time = now ? new_time : std::filesystem::file_time_type{};
+		size = new_size;
+		return true;
+	}
+
+	void MenuSettingsFile::Update()
+	{
+		if (Changed() && exists)
+			Read();
+		if (!exists && !save_failed) {
+			// A new one always has everything, so that the player sees what can be changed.
+			broken = false;
+			saved = values;
+			saved.size = -1;
+			Save();
+		}
+	}
+
+	void MenuSettingsFile::Read()
+	{
+		std::string json;
+		if (!ReadFile(path, json))
+			return;
+		rapidjson::Document document;
+		document.Parse<rapidjson::kParseCommentsFlag | rapidjson::kParseTrailingCommasFlag>(json.c_str());
+		broken = document.HasParseError() || !document.IsObject();
+		if (broken) {
+			const auto end = json.begin() + std::min(document.GetErrorOffset(), json.size());
+			engine.Print("The menus keep their old settings, because " + path.filename().u8string() + " has a mistake near line "
+				+ std::to_string(1 + std::count(json.begin(), end, '\n')) + ".\n");
+			return;
+		}
+
+		// What isn't in the file has its normal value, so the player can delete lines.
+		values = {};
+		const auto find = [&](const char* name) -> const rapidjson::Value* {
+			const auto it = document.FindMember(name);
+			return it != document.MemberEnd() ? &it->value : nullptr;
+		};
+		std::string wrong;
+		for (const auto& number : NUMBERS)
+			if (const auto value = find(number.name)) {
+				if (value->IsNumber())
+					values.*number.value = static_cast<int>(std::lround(std::max<double>(std::min<double>(value->GetDouble(), number.max), number.min)));
+				else
+					wrong = number.name;
+			}
+		for (const auto& number : DECIMALS)
+			if (const auto value = find(number.name)) {
+				if (value->IsNumber())
+					values.*number.value = static_cast<float>(std::max<double>(std::min<double>(value->GetDouble(), number.max), number.min));
+				else
+					wrong = number.name;
+			}
+		for (const auto& color : COLORS)
+			if (const auto value = find(color.name))
+				if (!value->IsString() || !FromText(value->GetString(), values.*color.value))
+					wrong = color.name;
+		// Text and pictures are only sharp in these sizes.
+		if (values.size > 0)
+			values.size = std::max(static_cast<int>(std::lround(static_cast<float>(values.size) / MenuSettings::SIZE_STEP)) * MenuSettings::SIZE_STEP, static_cast<int>(MenuSettings::MIN_SIZE));
+		if (!wrong.empty())
+			engine.Print("The value of " + wrong + " in " + path.filename().u8string() + " isn't right, so it has its normal value.\n");
+		saved = values;
+	}
+
+	void MenuSettingsFile::Save()
+	{
+		if (values == saved || broken)
+			return;
+		// The player may have saved the file a moment ago, and that is newer than what the menu has changed.
+		if (Changed() && exists) {
+			Read();
+			return;
+		}
+
+		std::ostringstream text;
+		text.imbue(std::locale::classic());
+		text << "// How the menus of the plugin system look. You can change this while the game is running.\n"
+			"// The changes show when you save the file. Delete the file to get the normal settings back.\n{\n";
+		bool first = true;
+		const auto line = [&](const char* name, const char* about, const auto& value) {
+			text << (first ? "" : ",\n\n");
+			first = false;
+			if (*about)
+				text << "\t// " << about << '\n';
+			text << "\t\"" << name << "\": " << value;
+		};
+		for (const auto& number : NUMBERS)
+			line(number.name, number.about, values.*number.value);
+		for (const auto& number : DECIMALS)
+			line(number.name, number.about, std::round(values.*number.value * 1000.0) / 1000.0);
+		for (const auto& color : COLORS)
+			line(color.name, color.about, '"' + ToText(values.*color.value) + '"');
+		text << "\n}\n";
+
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream file(path, std::ios::binary | std::ios::trunc);
+		file << text.str();
+		file.close();
+		if (!file) {
+			if (!std::exchange(save_failed, true))
+				engine.Print("Couldn't save " + path.u8string() + ", so the settings of the menus won't be remembered.\n");
+			return;
+		}
+		save_failed = false;
+		saved = values;
+		Changed();
+	}
+}
+// [Plugins] Added end.

@@ -20,6 +20,8 @@
 
 namespace Plugins
 {
+	class PluginsMenu;
+
 	// Finds plugins in the folder, loads and unloads them and passes events and commands to them.
 	// Everything happens on the game's main thread.
 	class Manager
@@ -65,6 +67,8 @@ namespace Plugins
 		void PrintToggles();
 		void PrintHiddenHuds();
 		bool KeysOff() const { return keys_off; }
+		// The name can also be "all".
+		bool HudHidden(const std::string& name) const;
 		// What's left of the commands of a key without the ones that belong to plugins.
 		std::string WithoutPlugins(const std::string& commands) const { return WithoutPlugins(commands, 0); }
 		// For the plugins that get all keys while the keybinds are off, by the owner of their detours.
@@ -98,6 +102,28 @@ namespace Plugins
 		FunctionHooks& Hooks() { return hooks; }
 		// The pointer and the keys for the menus of plugins.
 		Mouse& GetMouse() { return mouse; }
+
+		// For the menu of the plugin system.
+		PluginsMenu& GetMenu() { return *menu; }
+		struct Listed
+		{
+			Info info;
+			bool on; // The player wants it to be loaded.
+			bool loaded;
+			std::string error; // Why it can't be loaded.
+		};
+		// All plugins in the folder, by name.
+		std::vector<Listed> List() const;
+		struct Setting
+		{
+			std::string name;
+			CVar* cvar;
+			std::string default_value;
+		};
+		// The variables of a loaded plugin.
+		std::vector<Setting> Settings(const std::string& name) const;
+		// Changes when List() can be different from before.
+		int Changes() const { return changes; }
 		// Functions that a native plugin offers to the others until it's unloaded. Returns false if the name is taken.
 		bool Offer(const Plugin& plugin, const std::string& name, int version, const void* functions);
 		// Returns null if nothing with this name is offered, or its version is older.
@@ -222,7 +248,6 @@ namespace Plugins
 		void GroupHidden();
 		bool WillLoad(const std::string& name) const;
 		std::string WithoutPlugins(const std::string& commands, int depth) const;
-		bool HudHidden(const std::string& name) const;
 		bool EnabledNextTime() const { return enabled || (!restored && enable_at_start); }
 		// Unloads the failed plugins once none of their code is running.
 		void Sweep();
@@ -257,6 +282,8 @@ namespace Plugins
 		std::set<const void*> always_get_keys;
 		DemoData demo_data;
 		Mouse mouse;
+		std::unique_ptr<PluginsMenu> menu;
+		int changes = 0;
 		const std::string* demo_block = nullptr;
 		std::map<std::string, Offered> offered; // By name.
 		std::vector<std::unique_ptr<Entry>> entries;

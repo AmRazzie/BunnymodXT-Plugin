@@ -15,6 +15,7 @@
 | `bxt_plugins_reload <name>` | Unloads one plugin, and asks if it should be loaded again. Replace its files, and then type `y`. With `n` it stays unloaded. |
 | `bxt_plugins_reset <name>` | Sets all variables of one plugin to their default values. |
 | `bxt_plugins_load all`, `bxt_plugins_unload all`, `bxt_plugins_reset all` | Do the same for all plugins in the folder. `bxt_plugins_reload all` is for the loaded ones. |
+| `bxt_plugins_menu` | Opens the menu of the plugin system, or closes it. |
 | `bxt_plugins_list` | Shows the loaded plugins, and then the unloaded ones. |
 | `bxt_plugins_info <name>` | Shows the version, author, description and error of one plugin, or of `all`. |
 | `bxt_plugins_hud <name>` | Hides everything that one plugin draws, or shows it again. With `all` it's for all plugins. Add `0` to hide or `1` to show. |
@@ -25,6 +26,14 @@
 All of this is remembered after restarting the game, in `bxt_plugins/settings.json`. Its `loaded` list has the plugins that come back. New plugins in the folder stay off until you load them with `bxt_plugins_load`. If a plugin crashes the game at startup and you can't turn it off, remove its name from the list or delete its folder.
 
 Older versions had an `unloaded` list instead. It's converted the first time the game starts, and the same plugins stay loaded.
+
+### The menu
+
+`bxt_plugins_menu` opens a menu in a loaded level, where you can turn plugins on and off and change their settings with the mouse. Give it a key with `bind F7 bxt_plugins_menu`. It also works while plugins or their keybinds are off. You can still walk while it's open. Press Esc to close it.
+
+Close the menu of another plugin first if that plugin moves its pointer itself, without the plugin system.
+
+Under Options you can change how big the menus are, and how they look. This is saved in `bxt_plugins/menus.json`, which also has the colors. You can change that file in a text editor while the game is running, and the menu changes when you save it. If you delete the file, everything is normal again.
 
 ### Hiding HUDs and turning keybinds off
 
