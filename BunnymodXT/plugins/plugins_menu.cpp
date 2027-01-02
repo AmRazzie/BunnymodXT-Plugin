@@ -15,6 +15,8 @@ namespace Plugins
 		}
 		constexpr Color BORDER = Hex(0x565B61), DIVIDER = Hex(0x35383D), BAD = Hex(0xFF948B), SWITCH_OFF = Hex(0x616872), DARK = Hex(0x111214);
 		constexpr float WIDTH = 650, HEIGHT = 514, EDGE = 4, TITLE_HEIGHT = 28, FOOTER_HEIGHT = 44, BAR = 5;
+		// The steps of the slider for the size of the menus. The first one is the size that fits the window.
+		constexpr float STEP = MenuSettings::SIZE_STEP, FIT = MenuSettings::MIN_SIZE - STEP;
 
 		Color Mix(const Color& from, const Color& to, float part)
 		{
@@ -532,8 +534,6 @@ namespace Plugins
 		});
 		rows.push_back([this](const Area& row) { Header(row, "Menus"); });
 		rows.push_back([this, &look](const Area& row) {
-			// The first step is the one that fits the window.
-			constexpr float STEP = MenuSettings::SIZE_STEP, FIT = MenuSettings::MIN_SIZE - STEP;
 			const auto screen = engine.Screen();
 			const float fitting = MenuScale(screen.width, screen.height) * 100;
 			Slider(row, "Menu size", "How big the menus are. Auto fits your resolution.", look.size ? static_cast<float>(look.size) : FIT, FIT, MenuSettings::MAX_SIZE, STEP,
